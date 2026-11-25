@@ -98,7 +98,7 @@ main:focus { outline: 0; }
 .small, .muted { color: var(--muted); }
 .small { font-size: .875rem; }
 .mono, code { font: .875rem "Cascadia Mono", Consolas, monospace; letter-spacing: 0; }
-.price, .stat, .timer, .fact-list dd, .queue-position, .stub-price strong { font-variant-numeric: tabular-nums; }
+.price, .stat, .timer, .fact-list dd, .queue-position { font-variant-numeric: tabular-nums; }
 .price { font-size: 1.25rem; font-weight: 750; white-space: nowrap; }
 
 .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .625rem; }
@@ -140,77 +140,6 @@ fieldset { padding: 0; border: 0; margin: 0; min-width: 0; }
 .form-grid { display: grid; grid-template-columns: 1fr 1fr; gap: .875rem; }
 .form-grid .field { margin: 0; }
 
-/* The buyer works beside the same event ticket through matching and checkout. */
-.box-office {
-  display: grid;
-  grid-template-columns: minmax(0, 1.22fr) minmax(0, 1fr);
-  align-items: start;
-  gap: clamp(2rem, 5vw, 5rem);
-}
-main[data-page="home"] { padding-top: clamp(1.25rem, 3.8vw, 3.3rem); }
-.show-ticket { overflow: hidden; min-width: 0; background: var(--ticket-paper); }
-.show-poster {
-  position: relative;
-  isolation: isolate;
-  display: flex;
-  align-items: flex-end;
-  min-height: clamp(22rem, 33vw, 31rem);
-  color: white;
-  background: #111d56 /* HERO_IMAGE */ center 43% / cover no-repeat;
-}
-.show-poster::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  background: linear-gradient(90deg, #0a123a80, transparent 80%),
-    linear-gradient(0deg, #0a113de8, #07133312 75%);
-}
-.show-caption { padding: clamp(1.25rem, 2.65vw, 2.6rem); }
-.show-artist {
-  color: #f3f4ff;
-  font-weight: 650;
-  font-size: clamp(1rem, 1.6vw, 1.35rem);
-  margin-bottom: .7rem;
-}
-.show-caption h1 {
-  max-width: 9.7ch;
-  color: #fff;
-  font: 700 clamp(4.35rem, 8.1vw, 7.6rem)/.83 "Barlow Condensed", "Arial Narrow", sans-serif;
-  letter-spacing: -.025em;
-  text-transform: uppercase;
-  text-wrap: initial;
-}
-.page-entering .show-caption { animation: show-enter .38s ease-out both; }
-@keyframes show-enter {
-  from { opacity: .25; transform: translateY(.65rem); }
-}
-.show-stub {
-  display: grid;
-  position: relative;
-  grid-auto-columns: minmax(0, 1fr);
-  grid-auto-flow: column;
-  align-items: center;
-  gap: .75rem;
-  padding: 1.2rem clamp(1rem, 2.55vw, 2.25rem);
-  border-top: 1px dashed #8a95b6;
-}
-.show-stub::before, .show-stub::after {
-  content: "";
-  position: absolute;
-  top: -.5rem;
-  width: 1rem;
-  height: 1rem;
-  border-radius: 50%;
-  background: var(--background);
-}
-.show-stub::before { left: -.5rem; }
-.show-stub::after { right: -.5rem; }
-.show-stub strong, .show-stub small { display: block; }
-.show-stub strong { font-size: 1.0625rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-.show-stub small { color: var(--muted); margin-top: .18rem; }
-.stub-price { text-align: right; }
-.buy-desk { min-width: 0; padding: clamp(.6rem, 2vw, 1.45rem) 0 0; }
 .desk-heading h2 {
   font-size: clamp(2.125rem, 3.25vw, 3.3rem);
   line-height: 1.01;
@@ -425,24 +354,10 @@ dialog p { margin: .48rem 0 .85rem; }
   }
   .nav-button { text-align: left; padding: .85rem 0; border-bottom: 1px solid var(--line-light); }
   .nav-button:last-child { border-bottom: none; }
-  .box-office { gap: 1.6rem; }
-  .show-poster { min-height: 20rem; }
-  .show-caption h1 { font-size: clamp(3.55rem, 8.9vw, 5.6rem); }
-  .show-stub { grid-auto-columns: unset; grid-template-columns: 1fr 1fr; grid-auto-flow: row; }
-  .stub-price { grid-column: 1 / -1; display: flex; align-items: baseline; gap: .65rem; text-align: left; }
 }
 @media (max-width: 720px) {
-  .box-office, .exchange-layout, .columns { grid-template-columns: minmax(0, 1fr); }
-  .box-office { gap: 1.35rem; }
+  .exchange-layout, .columns { grid-template-columns: minmax(0, 1fr); }
   .buy-desk { padding: 0; }
-  .show-poster { min-height: clamp(12rem, 47vw, 19rem); background-position: center 38%; }
-  .show-caption { padding: 1.1rem 1rem; }
-  .show-artist { margin-bottom: .3rem; }
-  .show-caption h1 { max-width: 100%; font-size: clamp(2.95rem, 10.6vw, 5.25rem); }
-  .show-stub { grid-template-columns: minmax(0, 1fr) minmax(0, 1.24fr) minmax(0, .72fr); padding: .75rem 1rem; gap: .5rem; align-items: start; }
-  .show-stub strong { font-size: .88rem; }
-  .show-stub small { font-size: .75rem; }
-  .stub-price { display: block; grid-column: auto; text-align: right; }
   .desk-heading h2 { max-width: none; }
   .desk-heading p { margin-bottom: 1.08rem; }
   .buyer-protection { margin-top: .95rem; }
@@ -460,10 +375,55 @@ dialog p { margin: .48rem 0 .85rem; }
 @media (max-width: 360px) {
   .brand small, .brand-divider { display: none; }
   .form-grid { grid-template-columns: minmax(0,1fr); gap: .7rem; }
-  .show-caption h1 { font-size: 2.7rem; }
-  .show-stub { grid-template-columns: 1fr 1fr; }
-  .stub-price { grid-column: 1 / -1; display: flex; text-align: left; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+/* Concert bill and booking counter */
+:root {
+  --background:#fffaf6; --paper:#fffdfb; --ink:#301c2a; --muted:#66545e;
+  --line:#d7c6c8; --line-light:#e5d9d9; --control-line:#a4939d;
+  --accent:#87274c; --accent-hover:#681b39; --accent-light:#f8e8ed;
+  --ticket-paper:#f6d3bd; --page-width:75rem;
+}
+.site-header {border-top:4px solid var(--ink)}
+.brand {font-family:"Barlow Condensed",sans-serif;font-size:1.85rem;letter-spacing:-.025em}
+.brand small {font-family:"Instrument Sans",sans-serif}
+.brand-mark {transform:rotate(-12deg)}
+.nav-button[aria-current="page"] {border-bottom-width:3px}
+.box-office {display:block}
+main[data-page="home"] {padding-top:clamp(.9rem,2vw,1.65rem)}
+.show-ticket {overflow:hidden;background:#371a32;border-radius:.25rem;position:relative}
+.show-poster {display:grid;grid-template-columns:52% 48%;align-items:stretch;min-height:0;background:#371a32;isolation:isolate}
+.bill-image {background:#602d4c /* HERO_IMAGE */ center 38% / cover;position:relative;min-height:100%;clip-path:polygon(11% 0,100% 0,100% 100%,0 100%)}
+.bill-image::after {content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 3px,#36152d25 3px 4px)}
+.show-caption {padding:clamp(1.2rem,3.3vw,3rem);align-self:center}
+.show-artist {font:700 clamp(1.15rem,2.3vw,2rem)/1 "Barlow Condensed",sans-serif;text-transform:uppercase;letter-spacing:.12em;color:#f5c6ba;margin:0 0 .6rem}
+.show-caption h1 {font:italic 500 clamp(3.5rem,7.1vw,7rem)/.94 Georgia,serif;letter-spacing:-.067em;text-wrap:initial;text-transform:none;max-width:none;color:#ffe5cc}
+.show-meta {display:flex;flex-wrap:wrap;gap:.3rem 1.25rem;margin-top:1.5rem;padding-top:.75rem;border-top:1px solid #996b80;font-size:.9rem;color:#fce2dc}
+.buy-desk {padding:clamp(1.5rem,3vw,2.8rem) 0}
+.buy-desk[data-waitlist-state="start"] {display:grid;grid-template-columns:minmax(0,.85fr) minmax(0,1.4fr);gap:0 clamp(2rem,6vw,6rem);align-items:start}
+.desk-heading h2,.page-head h1 {font-family:"Barlow Condensed",sans-serif;letter-spacing:-.025em}
+.desk-heading h2 {font-size:clamp(2.8rem,4.4vw,4rem)}
+.desk-heading p {max-width:32ch;margin:.55rem 0 1.4rem}
+.market-price {border-top:1px solid var(--line);padding-top:.7rem;display:flex;align-items:baseline;justify-content:space-between;gap:1rem;max-width:21rem}
+.market-price strong {font:700 1.65rem/1.1 "Barlow Condensed",sans-serif}
+.market-price small {color:var(--muted)}
+.buy-desk[data-waitlist-state="start"] .buyer-protection {grid-column:2}
+.buy-desk:not([data-waitlist-state="start"]) {max-width:52rem;margin-inline:auto}
+.buyer-submit .button {background:var(--accent);border-radius:.3rem}
+.segment input:checked + span {background:var(--accent);border-color:var(--accent);color:white}
+@media(max-width:720px){
+ .show-caption {padding:1.15rem .7rem 1.15rem 1.1rem}
+ .show-poster {grid-template-columns:56% 44%}
+ .show-caption h1 {font-size:clamp(2.8rem,9.8vw,4.4rem)}
+ .show-artist {font-size:1rem;margin-bottom:.35rem}
+ .show-meta {margin-top:.7rem;padding-top:.55rem;gap:.2rem;font-size:.78rem;line-height:1.25}
+ .bill-image {background-position:67% center}
+ .buy-desk[data-waitlist-state="start"] {display:block}
+ .desk-heading h2 {font-size:2.5rem}
+ .desk-heading p {margin:.4rem 0 .6rem;max-width:none}
+ .market-price {max-width:none;margin:0 0 .9rem;padding:.5rem 0;border-bottom:1px solid var(--line)}
+ .market-price strong {font-size:1.25rem}
 }

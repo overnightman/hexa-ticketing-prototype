@@ -14,7 +14,7 @@ scripts = [
     (root / filename).read_text(encoding="utf-8-sig")
     for filename in ("exchange.js", "app.js")
 ]
-styles = styles.replace("/* HERO_IMAGE */", f'url("{data_url(assets / "afterglow-stage.webp", "image/webp")}")')
+styles = styles.replace("/* HERO_IMAGE */", f'url("{data_url(assets / "afterglow-bill.webp", "image/webp")}")')
 styles = styles.replace("/* INSTRUMENT_SANS */", data_url(fonts / "instrument-sans.woff2", "font/woff2"))
 styles = styles.replace("/* BARLOW_CONDENSED */", data_url(fonts / "barlow-condensed-700.woff2", "font/woff2"))
 font_licenses = "\n\n".join(path.read_text(encoding="utf-8-sig") for path in sorted(fonts.glob("*-OFL.txt")))

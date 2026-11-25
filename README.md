@@ -23,12 +23,11 @@ python package-demo.py
 
 ## Design references
 
-- [OpenAI Frontend Skill](https://developers.openai.com/blog/designing-delightful-frontends-with-gpt-5-4#bringing-it-all-together-with-the-frontend-skill) informed the poster-and-waitlist composition, flat workflows and action feedback.
-- [Anthropic frontend-design](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md) informed the event typography and copy.
+The concert bill pairs a plum-and-apricot duotone portrait with an italic event title. The booking form uses condensed headings and native radio groups for quantity and matching priority. [Anthropic Frontend Design](https://github.com/anthropics/skills/blob/main/skills/frontend-design/SKILL.md) informed the visual direction. [Vercel Web Design Guidelines](https://github.com/vercel-labs/agent-skills/tree/main/skills/web-design-guidelines) informed checks of keyboard controls, focus visibility and responsive layout.
 
 ## Artwork
 
-The [concert photo](assets/afterglow-stage.webp) was created with the built-in ImageGen tool and is embedded during packaging. Instrument Sans and Barlow Condensed ship with their SIL Open Font Licenses in [assets/fonts](assets/fonts).
+The packaged [concert bill artwork](assets/afterglow-bill.webp) is a duotone version of the [original generated concert photo](assets/afterglow-stage.webp). Instrument Sans and Barlow Condensed ship with their SIL Open Font Licenses in [assets/fonts](assets/fonts).
 
 <details>
 <summary>Image brief</summary>

@@ -264,19 +264,16 @@ function explainDispute(trade) {
 
 const exchangeHeading = (title, description, action = "") => heading("", title, description, action);
 
-function showPoster(showPrice) {
+function showPoster() {
   const event = events.live;
   return `<section class="show-ticket" aria-labelledby="show-title">
     <div class="show-poster">
       <div class="show-caption">
         <p class="show-artist">${event.artist}</p>
         <h1 id="show-title">${event.name}</h1>
+        <div class="show-meta"><time datetime="2027-04-24T20:00:00+08:00">24 Apr 2027 · 8:00 PM</time><span>AsiaWorld-Expo, Hong Kong</span></div>
       </div>
-    </div>
-    <div class="show-stub">
-      <time datetime="2027-04-24T20:00:00+08:00"><strong>24 Apr 2027</strong><small>Sat, 8:00 PM</small></time>
-      <div><strong>AsiaWorld-Expo</strong><small>Hong Kong</small></div>
-      ${showPrice ? `<div class="stub-price"><strong>${money(resaleMarketPrice)}</strong><small>Sample price</small></div>` : ""}
+      <div class="bill-image" aria-hidden="true"></div>
     </div>
   </section>`;
 }
@@ -285,7 +282,7 @@ function exchangeBuyerPage() {
   const {queue, buyerVerified} = getExchange();
   const status = queue?.status || "start";
   return `<div class="box-office">
-    ${showPoster(status !== "offered")}
+    ${showPoster()}
     <section class="buy-desk" data-waitlist-state="${status}" aria-labelledby="buy-panel-title">
       ${queue?.message ? notice(queue.message, status === "expired" ? "orange" : "", status === "filled" ? "check" : "info") : ""}
       ${status === "offered" ? viewOffer() : showBuyerStatus(queue)}
@@ -337,7 +334,7 @@ function radioChoices(name, label, options, selected, className = "") {
 function buyerForm(prefs) {
   const quantity = prefs?.quantity || 2;
   return `<div class="desk-heading"><h2 id="buy-panel-title">Resale waitlist</h2>
-    <p>Choose your seats and review a matched offer before paying.</p></div>
+    <p>Choose your seats and review a matched offer before paying.</p><div class="market-price"><small>Sample price per ticket</small><strong>${money(resaleMarketPrice)}</strong></div></div>
     ${form("exchange-queue", `<div class="buyer-fields">
       ${radioChoices("quantity", "Tickets", [1,2,3,4].map(count => [count,count]), quantity,"quantity-field")}
       ${field("exchange-section","Section",`<select id="exchange-section" name="section">${["",...resaleSections].map(area => selectOption(area,area || "Any section",prefs?.section || "")).join("")}</select>`)}
