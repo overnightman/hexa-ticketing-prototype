@@ -3,26 +3,28 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#12151d">
-<title>HEXA — Fair access to live events</title>
-<meta name="description" content="Team Hexa’s interactive classroom prototype for fair concert ticketing and safer official resale.">
+<meta name="theme-color" content="#ffffff">
+<title>HEXA Ticket Exchange</title>
+<meta name="description" content="Team HEXA’s classroom prototype for waitlist matching, verified ticket resale and escrow.">
 <style>/* APP_STYLES */</style>
 </head>
 <body>
 <a class="skip" href="#content">Skip to content</a>
-<aside class="sidebar" id="sidebar">
-  <button class="brand" data-nav="home" aria-label="HEXA home"><span class="brand-mark" aria-hidden="true"></span><span>HEXA<small>LIVE TICKETING</small></span></button>
-  <nav id="nav" aria-label="Main navigation"></nav>
-  <div class="sidebar-bottom"><span class="demo-dot"></span><span>Classroom prototype<small>Team Hexa · EMIA2020</small></span></div>
-</aside>
-<div class="workspace">
-  <header class="topbar">
-    <div class="breadcrumbs"><button class="icon-button mobile-menu" id="mobile-menu" aria-controls="sidebar" aria-expanded="false" aria-label="Toggle menu"></button><span class="crumb-root">HEXA</span><span class="crumb-slash">/</span><span id="crumb">Explore events</span></div>
-    <div class="top-actions"><span class="prototype-tag"><i></i> Demo mode</span><button data-nav="account" class="user-avatar" aria-label="Open Alex Chan’s account">AC</button></div>
-  </header>
-  <main id="content" tabindex="-1"></main>
-  <footer class="site-footer"><span>HEXA <b>·</b> Team Hexa, EMIA2020</span><span>Fictional events, accounts and payments</span></footer>
-</div>
+<header class="site-header">
+  <div class="header-inner">
+    <button class="brand" data-nav="home" aria-label="HEXA Ticket Exchange home">
+      <span class="brand-mark" aria-hidden="true"><i></i></span>
+      <span>HEXA<span class="brand-divider"></span><small>Ticket Exchange</small></span>
+    </button>
+    <nav id="nav" aria-label="Main navigation"></nav>
+    <div class="header-tools">
+      <button class="icon-button account-button" data-nav="account" aria-label="My account" id="account-button"></button>
+      <button class="icon-button mobile-menu" id="mobile-menu" aria-controls="nav" aria-expanded="false" aria-label="Toggle menu"></button>
+    </div>
+  </div>
+</header>
+<main id="content" tabindex="-1"></main>
+<footer class="site-footer"><span>Team HEXA · EMIA2020</span><span>Classroom prototype. Tickets, identity checks and payments are simulated.</span></footer>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
 <script>/* APP_SCRIPT */</script>

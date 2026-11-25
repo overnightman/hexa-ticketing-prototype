@@ -1,17 +1,24 @@
-# HEXA Ticketing Prototype
+# HEXA Ticket Exchange
 
-HEXA is Team Hexa’s EMIA2020 classroom demo for fair concert access and safer official resale. Events, verification, ticket inventory and payments are simulated.
+Team HEXA’s EMIA2020 classroom prototype shows how a resale waitlist, verified listings, and escrow could protect concert buyers and sellers.
 
 ## Run the demo
 
-Download and open [dist/index.html](dist/index.html) in a browser. It includes the artwork and works offline. Open **Demo guide** for links to all 12 features, three presentation paths, a browser-local feedback form and a reset control.
+Download and open [dist/index.html](dist/index.html) in a browser. The HTML includes the concert artwork and runs offline.
+
+- **Buy tickets** shows preference-based matching, seat selection, and offers that expire.
+- **Sell tickets** shows the issuer and duplicate checks before a listing enters the pool.
+- **Transactions** shows two-sided escrow, payout after venue admission, and evidence review for disputes.
+- **Demo guide** links to each walkthrough, the original 12 ideas, and buttons to record feedback or reset progress.
+
+The demo uses sample accounts, bookings, identity checks, signatures and payments. It computes a local SHA-256 hash of a sample transaction record to illustrate the proposal’s blockchain reference.
 
 ## Edit the prototype
 
-Edit `template.html`, `styles.css` or `app.js`, then regenerate the standalone file with Python 3.
+Edit `template.html`, `styles.css`, `exchange.js` or `app.js`, then regenerate the standalone HTML with Python 3.
 
 ```sh
 python package-demo.py
 ```
 
-The concert artwork is embedded from `hero.webp` during packaging. It was generated with ImageGen as an editorial photo of a packed indoor concert arena, with amber lighting on the right and dark blue negative space on the left.
+The concert artwork in `hero.webp` was generated with ImageGen for the original prototype and is embedded during packaging.

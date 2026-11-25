@@ -1,21 +1,13 @@
-"use strict";
-
 const icons = {
-  compass:'<circle cx="12" cy="12" r="9"/><path d="m15.5 8.5-2 5-5 2 2-5 5-2Z"/>',
   ticket:'<path d="M4 6h16v4a2 2 0 0 0 0 4v4H4v-4a2 2 0 0 0 0-4V6Z"/><path d="M14 7v2m0 2v2m0 2v2"/>',
   repeat:'<path d="m16 3 4 4-4 4M4 11V9a2 2 0 0 1 2-2h14m-12 14-4-4 4-4m12 0v2a2 2 0 0 1-2 2H4"/>',
   shield:'<path d="M12 22s7-3.4 7-9.5V5l-7-3-7 3v7.5C5 18.6 12 22 12 22Z"/><path d="m9 12 2 2 4-4"/>',
   wallet:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M21 10h-6a2 2 0 0 0 0 4h6m-5-2h.1"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2"/>',
-  sliders:'<path d="M4 6h16M4 12h16M4 18h16M9 4v4m6 2v4m-6 2v4"/>',
-  guide:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
-  arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
-  chevron:'<path d="m9 6 6 6-6 6"/>',
   calendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4m8-4v4M3 10h18"/>',
   pin:'<path d="M19 10c0 5-7 10-7 10S5 15 5 10a7 7 0 1 1 14 0Z"/><circle cx="12" cy="10" r="2"/>',
   clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
-  sparkle:'<path d="m12 2 2.6 7.4L22 12l-7.4 2.6L12 22l-2.6-7.4L2 12l7.4-2.6L12 2Z"/>',
   close:'<path d="m6 6 12 12M18 6 6 18"/>',
   check:'<path d="m5 12 5 5L20 7"/>',
   info:'<circle cx="12" cy="12" r="9"/><path d="M12 11v5m0-8h.01"/>',
@@ -45,15 +37,14 @@ const features = [
   ["Invitation-based ticketing","account","membership"],["Communication restriction","resale","mei"],["Ticket transfer code system","resale","transfer"],
   ["Ticket lottery system","event","lottery"],["Fandom verification gate","event","fandom"],["Proof of fandom verification","account","fandom"]
 ];
-const pages = [
-  ["home","Explore events","compass"],["event","Get tickets","ticket"],["resale","Official resale","repeat"],["verify","Verify a ticket","shield"],
-  ["tickets","My tickets","wallet"],["account","My account","user"],["organizer","Organizer studio","sliders"],["guide","Demo guide","guide"]
+const mainPages = [
+  ["home","Buy tickets"],["sell","Sell tickets"],["transactions","Transactions"],["tickets","My tickets"],["guide","Demo guide"]
 ];
 
 const content = document.querySelector("#content");
 const dialog = document.querySelector("#dialog");
 const toast = document.querySelector("#toast");
-const sidebar = document.querySelector("#sidebar");
+const mainNav = document.querySelector("#nav");
 const menu = document.querySelector("#mobile-menu");
 const storageKey = "hexa-demo-v1";
 let toastTimer, dialogView = "", dialogParam = "", dialogAlert = "", dialogAnchor;
@@ -63,7 +54,7 @@ const pending = new Set();
 const initialState = () => ({
   event:"live", counts:{}, approved:{}, orders:[], waits:{}, lotteries:{}, gate:{}, joined:false,
   identity:false, mfa:false, fans:74, history:[], reseller:false, reported:{}, appeals:{}, resale:"open", resaleMessages:[],
-  watermark:null, ownership:null, feedback:[], custom:{policy:"limit",limit:2,identity:true,trust:false,transfer:true,biometric:false}
+  watermark:null, ownership:null, feedback:[], exchange:initialExchange(), custom:{policy:"limit",limit:2,identity:true,trust:false,transfer:true,biometric:false}
 });
 function loadState() {
   try { return {...initialState(), ...JSON.parse(localStorage.getItem(storageKey) || "{}")}; }
@@ -78,15 +69,16 @@ const money = (amount) => `HK$${Number(amount).toLocaleString("en-HK")}`;
 const currentEvent = () => state.event === "custom" ? {...events.live,...state.custom,name:"Afterglow Live · Policy preview"} : events[state.event];
 const pill = (text,tone="",symbol="") => `<span class="pill ${tone}">${symbol ? icon(symbol,"sm") : ""}${text}</span>`;
 const notice = (text,tone="",symbol="info") => `<div class="notice ${tone}">${icon(symbol,"sm")}<span>${text}</span></div>`;
+const actionIcon = symbol => symbol ? icon(symbol,"sm") : "";
 const button = (label, action, options={}) => {
   const {arg="",variant="",symbol="",disabled=false} = options;
-  return `<button type="button" class="button ${variant}" data-action="${action}" data-arg="${escape(arg)}"${disabled ? " disabled" : ""}>${label}${symbol ? icon(symbol,"sm") : ""}</button>`;
+  return `<button type="button" class="button ${variant}" data-action="${action}" data-arg="${escape(arg)}"${disabled ? " disabled" : ""}>${label}${actionIcon(symbol)}</button>`;
 };
-const submit = (label,symbol="arrow") => `<button class="button" type="submit">${label}${symbol?icon(symbol,"sm"):""}</button>`;
-const navButton = (label, route, arg="", variant="", symbol="arrow") =>
-  `<button type="button" class="button ${variant}" data-nav="${route}" data-arg="${escape(arg)}">${label}${symbol ? icon(symbol,"sm") : ""}</button>`;
+const submit = (label,symbol="") => `<button class="button" type="submit">${label}${actionIcon(symbol)}</button>`;
+const navButton = (label, route, arg="", variant="", symbol="") =>
+  `<button type="button" class="button ${variant}" data-nav="${route}" data-arg="${escape(arg)}">${label}${actionIcon(symbol)}</button>`;
 const heading = (eyebrow,title,body="",action="") =>
-  `<div class="page-head"><div><span class="eyebrow">${eyebrow}</span><h1>${title}</h1>${body?`<p>${body}</p>`:""}</div>${action}</div>`;
+  `<div class="page-head"><div>${eyebrow?`<span class="eyebrow">${eyebrow}</span>`:""}<h1>${title}</h1>${body?`<p>${body}</p>`:""}</div>${action}</div>`;
 const sectionHead = (title,body="",action="") =>
   `<div class="section-head"><div><h2>${title}</h2>${body?`<p>${body}</p>`:""}</div>${action}</div>`;
 const form = (name, body) => `<form data-form="${name}">${body}</form>`;
@@ -96,23 +88,6 @@ const toneFor = (status) => status==="verified" ? "green" : status==="restricted
 const sellerStatus = (id) => state.reported[id]==="confirmed" ? "banned" : state.reported[id] ? "restricted" : sellers[id].status;
 const sellerLabel = (status) => ({verified:"Verified reseller",restricted:"Trading restricted",banned:"Blacklisted"}[status]);
 const tabs = () => `<div class="event-picker" role="group" aria-label="Demo events">${Object.entries(events).map(([id,event])=>`<button class="chip" data-nav="event" data-arg="${id}" aria-pressed="${state.event===id}">${event.name.split(":")[0]}</button>`).join("")}${state.event==="custom"?'<button class="chip" aria-pressed="true" type="button">Policy preview</button>':""}</div>`;
-
-function home() {
-  const cards = [
-    ["wait","clock","Waitlist","orange","Sold out? Join the official queue.","#48312d","#ffac88"],
-    ["lottery","ticket","Lottery","blue","Enter a draw for the right to buy.","#303153","#a7baff"],
-    ["fandom","sparkle","Fan access","green","Unlock checkout with a fan challenge.","#23443f","#8ae1bb"]
-  ];
-  return `<section class="hero" aria-labelledby="hero-title"><div class="hero-content"><span class="eyebrow">Featured concert · Luna Vale</span>
-    <h1 id="hero-title">Afterglow Live</h1><p>Get a ticket at face value, or buy from a verified seller through official resale.</p>
-    <div class="hero-meta"><span>${icon("calendar","sm")} Sat 24 Apr · 8:00 PM</span><span>${icon("pin","sm")} AsiaWorld-Expo, Hong Kong</span></div>
-    <div class="actions">${navButton("Get tickets","event","live")}${navButton("Browse resale","resale","mei","secondary","")}</div>
-  </div></section>
-  <section class="section">${sectionHead("Explore ticket access","Try a different way to get into a show.",navButton("Demo guide","guide","","text"))}
-    <div class="event-grid">${cards.map(([id,symbol,label,tone,desc,cover,color])=>`<article class="event-card"><div class="event-cover" style="--cover:${cover};--tone:${color}">${icon(symbol)}</div><div class="event-body">${pill(label,tone)}<h3>${events[id].name}</h3><p>${desc}</p>${navButton("Explore event","event",id,"text")}</div></article>`).join("")}</div>
-  </section>
-  <section class="section">${sectionHead("Ticket tools")}<div class="tiles">${[["verify","shield","Check a ticket"],["account","user","Verify your account"],["organizer","sliders","Configure event rules"]].map(([target,symbol,label])=>`<button class="tile" data-nav="${target}">${icon(symbol)}${label}${icon("chevron","sm")}</button>`).join("")}</div></section>`;
-}
 
 function eventPage() {
   const event = currentEvent();
@@ -137,7 +112,7 @@ function purchasePanel(event) {
     <div class="list-row row"><div><strong>General admission</strong><small>Standard entry</small></div><div class="price">${money(event.cost)}</div></div>
     ${event.policy==="limit" ? notice(`<b>${limit} tickets per account.</b> ${count} purchased · ${remaining} remaining.`) : notice("Available tickets are issued in checkout order.")}
     ${remaining || event.policy==="fcfs" ? form("buy",`<div class="input-row">${field("quantity","Quantity",`<select id="quantity" name="quantity">${Array.from({length:event.policy==="fcfs"?4:remaining},(_,i)=>`<option value="${i+1}">${i+1} ticket${i?"s":""}</option>`).join("")}</select>`)}${submit("Continue to checkout")}</div>`) : notice("Your account has reached this event’s purchase limit.","orange")}
-    ${canOverload ? `<div class="rule"></div><div class="row wrap"><div><h3>Coming with a larger group?</h3><p>Request up to ${event.limit+2} places with named attendees. Approved group tickets are non-transferable.</p></div>${button("Request a higher limit","open",{arg:"overload",variant:"secondary",symbol:"chevron"})}</div>` : event.policy==="limit" ? notice("Group request approved. Additional tickets are bound to named attendees.","green","check") : ""}
+    ${canOverload ? `<div class="rule"></div><div class="row wrap"><div><h3>Coming with a larger group?</h3><p>Request up to ${event.limit+2} places with named attendees. Approved group tickets are non-transferable.</p></div>${button("Request a higher limit","open",{arg:"overload",variant:"secondary"})}</div>` : event.policy==="limit" ? notice("Group request approved. Additional tickets are bound to named attendees.","green","check") : ""}
   </section>`;
 }
 function waitPanel(event) {
@@ -153,11 +128,11 @@ function waitPanel(event) {
   };
   const [title,description] = descriptions[wait];
   const controls = {
-    idle:button("Join waitlist","wait-join",{symbol:"arrow"}),
+    idle:button("Join waitlist","wait-join",{}),
     queued:button("Simulate a holder refund","wait-refund",{variant:"secondary",symbol:"repeat"}),
-    offer:button(`Claim for ${money(event.cost)}`,"checkout",{arg:"wait",symbol:"arrow"}) + button("Simulate expiry","wait-expire",{variant:"ghost"}),
+    offer:button(`Claim for ${money(event.cost)}`,"checkout",{arg:"wait"}) + button("Simulate expiry","wait-expire",{variant:"ghost"}),
     claimed:navButton("Open My tickets","tickets"),
-    expired:button("Rejoin waitlist","wait-join",{symbol:"arrow"})
+    expired:button("Rejoin waitlist","wait-join",{})
   };
   return `<section class="panel"><div class="steps">${phases.map((label,i)=>`<span class="step ${i<progress?"done":i===progress?"current":""}">${label}</span>`).join("")}</div><h2>${title}</h2><p>${description}</p><div class="actions">${controls[wait]}</div></section>`;
 }
@@ -174,11 +149,11 @@ function lotteryPanel(event) {
   }[status];
   const actions = {
     idle:form("lottery",`<label class="choice"><input type="checkbox" name="human" required> Complete the simulated human check</label><div class="form-actions">${submit("Enter lottery")}</div>`),
-    entered:button("Simulate winning draw","lottery-win",{symbol:"sparkle"})+button("Simulate not selected","lottery-lose",{variant:"secondary"}),
-    won:button(`Buy for ${money(event.cost)}`,"checkout",{arg:"lottery",symbol:"arrow"})+button("Simulate expiry","lottery-expire",{variant:"ghost"}),
-    lost:button("Run next draw","lottery-win",{symbol:"sparkle"}),
+    entered:button("Simulate winning draw","lottery-win",{})+button("Simulate not selected","lottery-lose",{variant:"secondary"}),
+    won:button(`Buy for ${money(event.cost)}`,"checkout",{arg:"lottery"})+button("Simulate expiry","lottery-expire",{variant:"ghost"}),
+    lost:button("Run next draw","lottery-win",{}),
     claimed:navButton("Open My tickets","tickets"),
-    expired:button("Run next draw","lottery-win",{symbol:"sparkle"})
+    expired:button("Run next draw","lottery-win",{})
   };
   return `<section class="panel"><div class="row wrap"><h2>${title}</h2>${pill("One entry per account","blue")}</div><p>${description}</p><div class="actions">${actions[status]}</div></section>`;
 }
@@ -187,7 +162,7 @@ function gatePanel() {
   return `<section class="panel"><div class="row wrap"><h2>Fandom verification gate</h2>${passed?pill("Verified","green","check"):pill("Check required","orange")}</div>
     <p>Answer a question about Luna Vale to unlock checkout. The demo simulates a live proctor and uses a question about a fictional discography.</p>
     ${currentEvent().trust?notice(state.fans>=70?"Your Fandom Trust Score qualifies you for priority presale.":"Priority presale requires a Fandom Trust Score of at least 70.",state.fans>=70?"green":"orange",state.fans>=70?"check":"info"):""}
-    <div class="actions">${passed?button("Continue to checkout","checkout",{arg:"fandom",symbol:"arrow"}):button("Start fan challenge","open",{arg:"challenge",symbol:"sparkle"})}${navButton("View Fandom Trust Score","account","fandom","secondary","")}</div>
+    <div class="actions">${passed?button("Continue to checkout","checkout",{arg:"fandom"}):button("Start fan challenge","open",{arg:"challenge"})}${navButton("View Fandom Trust Score","account","fandom","secondary","")}</div>
   </section>`;
 }
 
@@ -199,16 +174,16 @@ function resalePage() {
   const stage = state.resale;
   const stageLabel = {open:"Available",requested:"Request sent",accepted:"Request accepted",coded:"Transfer code issued",validated:"Code accepted",paid:"Payment held",complete:"Transferred",rejected:"Request declined"}[stage];
   const allowed = {
-    open:button("Request this ticket","resale-request",{symbol:"arrow"}),
+    open:button("Request this ticket","resale-request",{}),
     requested:button("Simulate seller accepting","resale-accept",{symbol:"check"})+button("Simulate decline","resale-decline",{variant:"ghost"}),
     accepted:button("Issue single-use code","resale-code",{symbol:"lock"}),
-    coded:button("Enter transfer code","open",{arg:"transfer",symbol:"arrow"}),
+    coded:button("Enter transfer code","open",{arg:"transfer"}),
     validated:button("Pay with demo escrow","resale-pay",{symbol:"lock"}),
     paid:button("Confirm delivery","resale-deliver",{symbol:"check"}),
     complete:navButton("View transferred ticket","tickets")+button("Rate seller","open",{arg:"review",variant:"secondary",disabled:!!state.review}),
-    rejected:button("Request again","resale-request",{symbol:"arrow"})
+    rejected:button("Request again","resale-request",{})
   };
-  return `${heading("Official marketplace","Official resale","Compare seller history and pay the listed price through HEXA’s protected transfer.",navButton("Verify a ticket","verify","","secondary","shield"))}
+  return `${heading("Earlier prototype","Official resale","Compare sample seller profiles and try the original transfer-code flow.",navButton("Verify a ticket","verify","","secondary","shield"))}
     <div class="event-picker" role="group" aria-label="Seller profiles">${Object.entries(sellers).map(([id,person])=>`<button class="chip" data-nav="resale" data-arg="${id}" aria-pressed="${sellerId===id}">${person.name}</button>`).join("")}</div>
     <div class="columns"><div class="stack">
       <section class="panel"><div class="row wrap"><div><span class="eyebrow">Afterglow Live</span><h2>${eligible?"Official resale ticket":"Trading status"}</h2></div>${eligible?pill(stageLabel,stage==="complete"?"green":"blue"):statusPill}</div>
@@ -237,15 +212,16 @@ function lookupSerial(serial) {
   const ticket=state.orders.find(order=>order.id===serial);
   if(!ticket) return {serial,owner:serial==="HX-AL-201"?"M.L.":null,status:"Original ticket"};
   const status=ticket.refunded?"Refunded":ticket.checked?"Checked in":ticket.source==="Official resale"?"Transferred":"Issued";
-  return {serial,owner:ticket.refunded?"—":"A.C.",status};
+  const owner = ticket.refunded ? "—" : ticket.exchangeId ? "Verified buyer" : "A.C.";
+  return {serial,owner,status};
 }
 function verifyPage() {
   const result = state.watermark;
   const lookup = section==="ownership" && state.ownership?.serial!=="HX-AL-201"
-    ? lookupSerial("HX-AL-201") : state.ownership;
+    ? lookupSerial("HX-AL-201") : state.ownership && lookupSerial(state.ownership.serial);
   const styles = {valid:["Verified","green","Watermark matches an active ticket record."],invalid:["Unverified","red","Watermark is missing or altered. The ticket has been flagged."],duplicate:["Duplicate detected","red","This watermark is linked to a duplicate copy. Check the official record before paying."]};
   const currentResult = result ? styles[result.kind] : null;
-  return `${heading("Ticket protection","Verify a ticket","Check its embedded watermark, or compare the serial with the current owner’s initials.")}
+  return `${heading("Ticket protection","Verify a ticket","Check the sample watermark or look up a ticket’s current ownership status.")}
     <div class="two">
     <section class="panel" id="watermark"><h2>Watermark check</h2><p>Scan a sample ticket to see how a valid, altered or duplicate record appears.</p>
     <div class="chips">${[["valid","Genuine sample"],["invalid","Altered sample"],["duplicate","Duplicate sample"]].map(([id,label])=>button(label,"verify-sample",{arg:id,variant:"secondary",disabled:pending.has("watermark")})).join("")}</div>
@@ -257,29 +233,39 @@ function verifyPage() {
     <div aria-live="polite">${lookup ? notice(lookup.owner ? `<b>${escape(lookup.serial)}</b> · Current owner ${lookup.owner} · ${lookup.status}` : "No ticket matches that serial.",lookup.owner?"green":"red",lookup.owner?"check":"flag"):""}</div></section></div>`;
 }
 function ticketsPage() {
-  return `${heading("Ticket wallet","My tickets","Open a demo ticket to check in at the venue or see how it can be returned.",navButton("Explore events","home","","secondary"))}
+  return `${heading("","My tickets","View your demo tickets and simulate venue admission.",navButton("Buy resale tickets","home","","secondary"))}
     ${state.orders.length ? `<div class="two">${[...state.orders].reverse().map(ticketCard).join("")}</div>` :
-    `<section class="panel empty">${icon("wallet","lg")}<h2>No tickets yet</h2><p>Buy an official ticket, claim a waitlist offer or complete a resale transfer.</p>${navButton("Get tickets","event","live")}</section>`}`;
+    `<section class="panel empty">${icon("wallet","lg")}<h2>No tickets yet</h2><p>Accept a resale offer or try one of the official ticket flows.</p>${navButton("Open the resale waitlist","home")}</section>`}`;
 }
 function ticketCard(order) {
-  const binding = order.identity ? order.attendees.join(", ") : "Alex Chan’s account";
-  return `<article class="panel ticket"><div class="ticket-head"><div><span class="eyebrow">${order.source}</span><h2>${order.eventName}</h2></div>${pill(order.checked?"Checked in":order.refunded?"Refunded":order.transferred?"Transferred":"Watermarked",order.refunded||order.transferred?"orange":"green","ticket")}</div>
-    <p>${order.quantity} × general admission · ${money(order.cost)} total</p>
+  const trade = order.exchangeId ? tradeById(order.exchangeId) : null;
+  const disputePending = disputeUnderReview(trade);
+  const binding = order.identity ? order.attendees.join(", ") : trade ? "Bound to verified account" : "Alex Chan’s account";
+  const cardStatus = order.checked ? "Checked in" : order.refunded ? "Refunded" : order.transferred ? "Transferred" : "Watermarked";
+  const entry = trade ? `exchange-entry:${trade.id}` : `checkin:${order.id}`;
+  const active = !order.checked && !order.refunded && !order.transferred;
+  return `<article class="panel ticket" id="${order.id}"><div class="ticket-head"><div><span class="eyebrow">${order.source}</span><h2>${order.eventName}</h2></div>${pill(cardStatus,order.refunded||order.transferred?"orange":"green","ticket")}</div>
+    ${order.seats?`<p>${order.seats}</p>`:""}
+    <p>${order.seats?`${order.quantity} reserved seat${order.quantity===1?"":"s"}`:`${order.quantity} × general admission`} · ${money(order.cost)} total</p>
     <div class="ticket-body"><div class="row wrap"><span class="mono">${order.id}</span><span class="small">${escape(binding)}</span></div>
-    <div class="actions form-actions">${!order.checked&&!order.refunded&&!order.transferred?button("Simulate venue check-in","open",{arg:`checkin:${order.id}`,variant:"secondary",symbol:"scan"}):""}
-    ${order.refundable&&!order.checked&&!order.refunded?button("Refund to waitlist","refund-own",{arg:order.id,variant:"ghost"}):""}
-    ${order.transferable&&!order.checked&&!order.transferred?navButton("View official resale","resale","mei","text","repeat"):""}</div></div></article>`;
+    <div class="actions form-actions">${active&&!disputePending?button("Simulate venue check-in","open",{arg:entry,variant:"secondary",symbol:"scan"}):""}
+    ${order.refundable&&active?button("Refund to waitlist","refund-own",{arg:order.id,variant:"ghost"}):""}
+    ${order.transferable&&active?navButton("View original resale demo","resale","mei","text","repeat"):""}
+    ${trade?navButton("View transaction","transactions",trade.id,"text"):""}</div></div></article>`;
 }
 function accountPage() {
-  return `${heading("Profile &amp; security","My account","See how account age, verification and actual attendance affect access.")}
+  return `${heading("","My account","Manage the sample account used for the exchange and the original ticketing demos.")}
     <div class="two"><div class="stack">
+      <section class="panel"><div class="row wrap"><h2>Exchange identity</h2>${getExchange().buyerVerified?pill("Verified","green","check"):""}</div>
+      <p>${getExchange().buyerVerified?"Sample account reference HX-0284. Counterparties see verification status only.":"Verify the sample account before joining the resale waitlist."}</p>
+      ${!getExchange().buyerVerified?button("Verify your demo account","open",{arg:"exchange-account",variant:"secondary"}):""}</section>
       <section class="panel"><div class="row wrap"><h2>Alex Chan</h2>${state.identity?pill("Identity verified","green","check"):pill("ID check available","orange")}</div>
       <div class="list-row"><strong>Member for 18 months</strong><small>Account age is tracked by the platform. Long-inactive seller accounts can lose their established status.</small></div>
       <div class="list-row"><strong>Two-factor authentication</strong><small>${state.mfa?"Enabled · demo authenticator":"Available · protects your established account"}</small></div>
       <div class="actions form-actions">${button(state.identity?"Identity verified":"Verify demo identity","open",{arg:"identity",variant:"secondary",disabled:state.identity})}${button(state.mfa?"2FA enabled":"Set up demo 2FA","open",{arg:"mfa",variant:"secondary",disabled:state.mfa,symbol:"lock"})}</div></section>
       <section class="panel" id="membership"><div class="row wrap"><h2>Invitation-based membership</h2>${state.joined?pill("Verified","green","check"):pill("Pending","orange")}</div>
       <p>Activate access with a verified member’s invitation or an organizer review.</p>
-      ${state.joined?notice("Account activated. Invite-only purchase access is now available.","green","check"):`<div class="actions">${button("Use an invite code","open",{arg:"invite",symbol:"arrow"})}${button("Request organizer review","open",{arg:"member-review",variant:"secondary"})}</div>`}</section>
+      ${state.joined?notice("Account activated. Invite-only purchase access is now available.","green","check"):`<div class="actions">${button("Use an invite code","open",{arg:"invite"})}${button("Request organizer review","open",{arg:"member-review",variant:"secondary"})}</div>`}</section>
       <section class="panel"><h3>Seller account examples</h3><p>Account age appears alongside trading status on official listings.</p>${navButton("View new seller","resale","kai","secondary")}</section>
     </div><div class="stack"><section class="panel" id="fandom"><div class="row wrap"><h2>Proof of fandom</h2>${pill(state.fans>=70?"Priority eligible":"Below threshold",state.fans>=70?"green":"orange")}</div>
       <div class="stat">${state.fans}<span> / 100</span></div><p>Fandom Trust Score · Checked-in events raise it. Repeated resale lowers it. A score of 70 unlocks the Listening Room priority presale.</p>
@@ -305,15 +291,18 @@ function organizerPage() {
 
 function guidePage() {
   const journeys = [
-    ["ticket","Fair access","Try a purchase limit or show how a returned ticket goes to the next fan.","Try the waitlist","event","wait"],
-    ["shield","Safer resale","Compare seller profiles, check a serial and complete a protected transfer.","Open official resale","resale","mei"],
-    ["sparkle","Fan priority","Try the fan challenge and see how venue check-ins affect access.","Start with fan access","event","fandom"]
+    ["Buy from the waitlist","Join for two seats, run a matching round and review the price and seller warning.","Open the waitlist","home"],
+    ["List a ticket","Try a duplicate proof, then verify and list the sample booking.","Open seller tools","sell"],
+    ["Settle a transaction","Deposit both assets, release the tickets and check in to pay the seller.","Open transactions","transactions"],
+    ["Test a dispute","After ticket delivery, open a dispute and compare the two kinds of evidence.","Open transactions","transactions"]
   ];
-  return `${heading("Team Hexa · EMIA2020","Demo guide","Follow John Doe, a concertgoer who found a fake ticket after the official sale sold out. Can the official platform give him a fair chance to buy and enough information to trust a resale listing?")}
-  <div class="three">${journeys.map(([symbol,title,text,label,target,arg])=>`<section class="panel route-card">${icon(symbol,"lg")}<span class="eyebrow">Presentation path</span><h3>${title}</h3><p>${text}</p>${navButton(label,target,arg,"text")}</section>`).join("")}</div>
-  <section class="section">${sectionHead("Try all 12 features","Each link opens the relevant step from the Lucidspark board.")}<div class="feature-grid">${features.map(([label,target,arg],i)=>`<button class="feature-link" data-nav="${target}" data-arg="${arg||""}"><span class="number">${String(i+1).padStart(2,"0")}</span>${label}${icon("chevron","sm")}</button>`).join("")}</div></section>
+  return `${heading("Team HEXA · EMIA2020","Demo guide","A sold-out show pushes John to the resale market. Use the exchange to see what buyers can check before paying and how sellers can show a transfer was authorized.")}
+  <section>${sectionHead("Try the exchange")}<div class="guide-paths">${journeys.map(([title,description,label,route])=>`<section class="guide-path"><h3>${title}</h3><p>${description}</p>${navButton(label,route,"","text")}</section>`).join("")}</div></section>
+  <section class="section">${sectionHead("Original 12 feature demos","These walkthroughs cover the initial Lucidspark ideas.")}
+    <div class="feature-grid">${features.map(([label,target,arg])=>`<button class="feature-link" data-nav="${target}" data-arg="${arg||""}">${label}</button>`).join("")}</div>
+    <div class="actions form-actions">${navButton("Organizer studio","organizer","","secondary")}</div></section>
   <section class="section two"><section class="panel"><h2>Record testing feedback</h2><p>Ask a tester to complete one path. Record where they hesitated and what you would change.</p>
-  ${form("feedback",`${field("task","Scenario",'<select id="task" name="task"><option>Fair access</option><option>Safer resale</option><option>Fan priority</option><option>Other</option></select>')}
+  ${form("feedback",`${field("task","Scenario",'<select id="task" name="task"><option>Buyer waitlist</option><option>Seller listing</option><option>Escrow and disputes</option><option>Original 12 feature demos</option><option>Other</option></select>')}
   ${field("observation","What happened?",'<textarea id="observation" name="observation" required maxlength="300" placeholder="Where did the tester hesitate?"></textarea>')}
   ${field("iteration","What would you change?",'<input id="iteration" name="iteration" required maxlength="180" placeholder="Describe a change to test next">')}
   <div class="form-actions">${submit("Save feedback","")}</div>`)}
@@ -321,12 +310,15 @@ function guidePage() {
   <aside class="panel"><h2>Reset the demo</h2><p>Start over with the original event, ticket and account states. Testing notes stay in this browser.</p>${button("Reset demo progress","open",{arg:"reset",variant:"danger"})}</aside></section>`;
 }
 
-const renderers = {home,event:eventPage,resale:resalePage,verify:verifyPage,tickets:ticketsPage,account:accountPage,organizer:organizerPage,guide:guidePage};
+const renderers = {
+  home:exchangeBuyerPage, sell:exchangeSellerPage, transactions:transactionsPage,
+  event:eventPage, resale:resalePage, verify:verifyPage, tickets:ticketsPage,
+  account:accountPage, organizer:organizerPage, guide:guidePage
+};
 function render() {
-  const groups = [["Tickets",pages.slice(0,5)],["Workspace",pages.slice(5)]];
-  document.querySelector("#nav").innerHTML = groups.map(([label,items])=>`<div class="nav-label">${label}</div>${items.map(([key,text,symbol])=>
-    `<button class="nav-button" data-nav="${key}"${page===key?' aria-current="page"':""}>${icon(symbol)}${text}</button>`).join("")}`).join("");
-  document.querySelector("#crumb").textContent = pages.find(item=>item[0]===page)[1];
+  mainNav.innerHTML = mainPages.map(([key,label]) =>
+    `<button class="nav-button" data-nav="${key}"${page===key?' aria-current="page"':""}>${label}</button>`
+  ).join("");
   content.innerHTML = renderers[page]();
 }
 function save() {
@@ -350,7 +342,7 @@ function commit(message="") {
   if(message) notify(message);
 }
 function navigate(route, arg="", writeHash=true, focus=true) {
-  if(!Object.hasOwn(renderers,route)) route="home";
+  if(!Object.hasOwn(renderers,route) || (route==="resale" && !arg)) route="home";
   if(modalBusy) return;
   if(dialog.open) closeDialog();
   page = route;
@@ -359,7 +351,7 @@ function navigate(route, arg="", writeHash=true, focus=true) {
   if (route==="resale") sellerId = Object.hasOwn(sellers,arg) ? arg : "mei";
   const hash = route==="home" ? "#home" : `#${route}${arg?"/"+arg:""}`;
   if (writeHash && location.hash!==hash) history.pushState(null,"",hash);
-  sidebar.classList.remove("open");
+  mainNav.classList.remove("open");
   menu.setAttribute("aria-expanded","false");
   save();
   render();
@@ -368,6 +360,7 @@ function navigate(route, arg="", writeHash=true, focus=true) {
   if ((route==="account" && ["fandom","membership"].includes(section)) || (route==="verify" && section==="ownership")) {
     document.getElementById(section).scrollIntoView({block:"nearest"});
   }
+  if (route==="tickets" && arg) document.getElementById(arg)?.scrollIntoView({block:"nearest"});
   if (route==="resale" && arg==="transfer" && ["coded","validated","paid","complete"].includes(state.resale)) openDialog("transfer");
 }
 function routeFromHash(focus=false) {
@@ -377,12 +370,13 @@ function routeFromHash(focus=false) {
 }
 window.addEventListener("popstate",()=>routeFromHash(true));
 menu.innerHTML = icon("menu","sm");
+document.querySelector("#account-button").innerHTML = icon("user");
 menu.addEventListener("click",()=>{
-  menu.setAttribute("aria-expanded",String(sidebar.classList.toggle("open")));
+  menu.setAttribute("aria-expanded",String(mainNav.classList.toggle("open")));
 });
 document.addEventListener("keydown",event=>{
-  if (event.key==="Escape" && sidebar.classList.contains("open")) {
-    sidebar.classList.remove("open");
+  if (event.key==="Escape" && mainNav.classList.contains("open")) {
+    mainNav.classList.remove("open");
     menu.setAttribute("aria-expanded","false");
     menu.focus();
   }
@@ -410,9 +404,10 @@ function startCheckout(mode, quantity=1) {
 }
 const namesField = (quantity,group=false,aliases=standardAttendees.slice(0,quantity)) => field("attendees",group?"Attendee aliases (comma-separated)":"Attendee aliases",
   `<input id="attendees" name="attendees" required maxlength="120" value="${escape(aliases.join(", "))}">`,"Use fictional names for the presentation.");
-const modalForm = (key, inner, label, symbol="arrow") => form(key,`${inner}<div class="form-actions">${submit(label,symbol)}</div>`);
+const modalForm = (key, inner, label, symbol="") => form(key,`${inner}<div class="form-actions">${submit(label,symbol)}</div>`);
 const codeField = (label,hint) => field("demo-code",label,'<input id="demo-code" name="code" required autocomplete="off" spellcheck="false" maxlength="20">',hint);
 function describeDialog() {
+  if (dialogView.startsWith("exchange-")) return exchangeDialog(dialogView,dialogParam);
   const order = state.orders.find(ticket=>ticket.id===dialogParam);
   switch(dialogView) {
     case "checkout": {
@@ -443,7 +438,7 @@ function describeDialog() {
     case "invite":
       return ["Activate with an invitation",modalForm("invite",`<p>Use a code approved by a verified member. The demo invitation is linked to Mei Lau.</p>${codeField("Invitation code",'Demo code <b class="mono">HEXA-FAN</b>.')}`,"Verify invitation","check")];
     case "member-review":
-      return ["Request organizer review",`<p>Submit the fictional profile for organizer review.</p>${notice("Alex Chan · alex@example.test")}${button("Submit sample profile","member-run",{symbol:"arrow"})}`];
+      return ["Request organizer review",`<p>Submit the fictional profile for organizer review.</p>${notice("Alex Chan · alex@example.test")}${button("Submit sample profile","member-run",{})}`];
     case "reseller":
       return ["Verify reseller profile",`<p>Simulate an ID check, a review of sample trading history and a refundable HK$300 deposit.</p>${button("Verify and hold demo deposit","reseller-run",{symbol:"shield"})}`];
     case "transfer": {
@@ -479,11 +474,12 @@ function openDialog(arg) {
   dialogAlert = "";
   renderDialog();
   if(!dialog.open) dialog.showModal();
-  dialog.querySelector("input:not([type=checkbox]):not([type=radio]), select, button:not([data-action=close])")?.focus();
+  dialog.querySelector("input:not([type=checkbox],[type=radio],[type=hidden]), select, .dialog-body button")?.focus();
 }
 function closeDialog() {
   if(modalBusy) return;
   dialog.close();
+  if (dialogView === "exchange-account") queueDraft = null;
   dialogView = "";
   dialogParam = "";
   dialogAlert = "";
@@ -584,6 +580,8 @@ const actions = {
     workGeneration++;
     pending.clear();
     draft=null;
+    queueDraft=null;
+    sellerDraft=null;
     state={...initialState(),feedback:state.feedback};
     closeAndCommit("Demo reset. Your feedback was kept.");
   }
@@ -689,18 +687,22 @@ document.addEventListener("click",event=>{
   const control=event.target.closest("[data-nav],[data-action]");
   if(!control || control.disabled) return;
   if(control.dataset.nav) navigate(control.dataset.nav,control.dataset.arg||"");
-  else actions[control.dataset.action]?.(control.dataset.arg||"");
+  else (exchangeActions[control.dataset.action] || actions[control.dataset.action])?.(control.dataset.arg||"");
 });
 document.addEventListener("submit",event=>{
-  const handler=forms[event.target.dataset.form];
+  const key = event.target.dataset.form;
+  const handler = exchangeForms[key] || forms[key];
   if(!handler) return;
   event.preventDefault();
   handler(new FormData(event.target));
 });
 document.addEventListener("change",event=>{
+  handleExchangeChange(event.target);
   if(event.target.id!=="group-size") return;
   const names=dialog.querySelector("#attendees");
   if(names.value===standardAttendees.slice(0,Number(event.target.value)-1).join(", ")) names.value=standardAttendees.slice(0,Number(event.target.value)).join(", ");
   else if(names.value===standardAttendees.slice(0,Number(event.target.value)+1).join(", ")) names.value=standardAttendees.slice(0,Number(event.target.value)).join(", ");
 });
 routeFromHash();
+updateExchangeClock();
+window.setInterval(updateExchangeClock, 1000);
