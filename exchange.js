@@ -217,16 +217,9 @@ async function hashExchangeRecord(record) {
 
 function deliverExchangeTickets(trade) {
   if (trade?.phase !== "held") return;
-  const listing = listingById(trade.listing);
   const queue = getExchange().queue;
   trade.phase = "issued";
   trade.order = `HX-RS-${trade.id.slice(3)}`;
-  state.orders.push({
-    id: trade.order, exchangeId: trade.id, eventName: events.live.name, key: "live",
-    quantity: trade.seats.length, cost: trade.total, source: "Waitlist resale",
-    seats: seatLabel(listing, trade.seats), attendees: [], identity: false,
-    transferable: false, refundable: false
-  });
   if (queue?.status === "checkout") {
     queue.fulfilled = Math.min(queue.quantity, queue.fulfilled + trade.seats.length);
     queue.status = queue.fulfilled < queue.quantity ? "queued" : "filled";
@@ -239,13 +232,9 @@ function deliverExchangeTickets(trade) {
 
 function finishExchangeCheckin(trade) {
   if (!trade || trade.phase !== "issued" || disputeUnderReview(trade)) return;
-  const order = state.orders.find(ticket => ticket.id === trade.order);
-  if (!order || order.checked || order.refunded) return;
   delay("exchange-entry", "Checking the sample ticket with the venue…", () => {
-    order.checked = true;
     trade.phase = "settled";
     trade.awardAt = Date.now();
-    updateScore("Afterglow Live · Venue check-in", 8);
     closeAndCommit("Attendance confirmed. Seller payout released.");
     navigate("transactions", trade.id);
   }, 1200);
@@ -262,27 +251,26 @@ function explainDispute(trade) {
   return dispute.result;
 }
 
-const exchangeViews = [["resale","Buy tickets"],["sell","Sell tickets"],["transactions","Transactions"]];
+const exchangeViews = [["resale","Resale waitlist"],["sell","Sell tickets"],["transactions","Transactions"]];
 
 function exchangeHeading(title,description) {
-  return `${heading("Official resale",title,description)}
-    <div class="event-picker" role="group" aria-label="Official resale views">${exchangeViews.map(([route,label])=>
+  return `${heading("Resale exchange",title,description)}
+    <div class="event-picker" role="group" aria-label="Resale exchange views">${exchangeViews.map(([route,label])=>
       `<button type="button" class="chip" data-nav="${route}" aria-pressed="${page===route}">${label}</button>`
     ).join("")}</div>`;
 }
 
 function exchangeBuyerPage() {
   const {queue,buyerVerified} = getExchange();
-  const event = events.live;
   const status = queue?.status || "start";
-  return `${exchangeHeading("Resale waitlist","Choose your seats and review a matched offer before you pay.")}
+  return `${exchangeHeading("Resale waitlist","Set your seat preferences and review a private offer when a listing matches.")}
     <div class="columns">
       <section class="panel" aria-labelledby="buy-panel-title">
         ${queue?.message ? notice(queue.message,status==="expired"?"orange":"",status==="filled"?"check":"info") : ""}
         ${status==="offered" ? viewOffer() : showBuyerStatus(queue)}
       </section>
       <aside class="panel">
-        <h2>${event.name}</h2><p>${event.artist} · ${event.date} · ${event.venue}</p>
+        <h2>${resaleEvent.name}</h2><p>${resaleEvent.artist} · ${resaleEvent.date} · ${resaleEvent.venue}</p>
         ${status!=="offered" ? `<div class="list-row row"><strong>Sample market price</strong><strong>${money(resaleMarketPrice)} per ticket</strong></div>` : ""}
         <div class="list-row"><strong>Private offers</strong><small>Only you see your own queue position. Buyers and sellers see verification status instead of each other’s identity.</small></div>
         ${buyerVerified ? `<div class="actions form-actions">${pill("Demo account verified","green","check")}</div>` : ""}
@@ -369,7 +357,7 @@ function exchangeSellerPage() {
   const exchange = getExchange();
   const active = ["queued","offered","checkout"].includes(exchange.queue?.status);
   const waitlistLength = (exchange.round ? 1 : 2) + Number(active);
-  return `${exchangeHeading("List tickets for resale", events.live.name + " at AsiaWorld-Expo")}
+  return `${exchangeHeading("List tickets for resale", `${resaleEvent.name} · ${resaleEvent.venue}`)}
     <div class="columns">
       <section class="panel"><h2>Booking and price</h2>
       ${form("exchange-listing", `
@@ -381,7 +369,7 @@ function exchangeSellerPage() {
       `)}
       </section>
       <aside class="stack"><section class="panel"><h2>Waitlist length</h2>
-      <div class="row list-row"><strong>Buyers waiting for ${events.live.name}</strong><span class="stat queue-position" aria-live="polite">${waitlistLength}</span></div>
+      <div class="row list-row"><strong>Buyers waiting for ${resaleEvent.name}</strong><span class="stat queue-position" aria-live="polite">${waitlistLength}</span></div>
       <p>Sellers see the total only.</p></section>
       <section class="panel"><h2>Your listings</h2>
         ${exchange.sellers.length ? exchange.sellers.map(listing => {
@@ -437,7 +425,7 @@ function transactionsPage() {
           ${reviewPending ? button("Review sample evidence","open",{arg:`exchange-review:${trade.id}`}) : ""}</div>
         </section>` : ""}
       </div>
-      <aside class="stack"><section class="panel"><span class="eyebrow">Resale receipt</span><h2>${events.live.name}</h2>
+      <aside class="stack"><section class="panel"><span class="eyebrow">Resale receipt</span><h2>${resaleEvent.name}</h2>
         <p>${seatLabel(listing, trade.seats)}</p>
         <dl class="fact-list"><div><dt>Quantity</dt><dd>${trade.seats.length}</dd></div>
           <div class="total"><dt>Order total</dt><dd>${money(trade.total)}</dd></div></dl></section>
@@ -600,8 +588,6 @@ function evaluateDispute(trade, evidence) {
     const generation = workGeneration;
     let result, status = "resolved";
     if (entry && evidence === "denied") {
-      const order = state.orders.find(ticket => ticket.id === trade.order);
-      order.refunded = true;
       trade.phase = "refunded";
       const queue = getExchange().queue;
       if (queue?.id === trade.request) {

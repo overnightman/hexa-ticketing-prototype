@@ -1,15 +1,16 @@
 # HEXA Ticket Exchange
 
-Team HEXA’s EMIA2020 classroom prototype shows how a resale waitlist, verified listings, and escrow could protect concert buyers and sellers.
+Team HEXA’s EMIA2020 classroom prototype demonstrates a centralized concert ticket resale exchange.
 
 ## Run the demo
 
 Download and open [dist/index.html](dist/index.html) in a browser. The HTML includes the concert artwork and runs offline.
 
-- Under **Official resale**, **Buy tickets** shows preference-based matching, seat selection, and offers that expire.
+- **Resale waitlist** shows preference-based matching, seat selection, and private offers that expire.
 - **Sell tickets** shows the issuer and duplicate checks before a listing enters the pool.
 - **Transactions** shows two-sided escrow, payout after venue admission, and evidence review for disputes.
-- **Demo guide** links to each walkthrough, the original 12 ideas, and buttons to record feedback or reset progress.
+- **Verify a ticket** checks sample watermarks and shows the status of resale tickets by serial.
+- **Demo guide** links to the walkthroughs and lets testers record feedback or reset progress.
 
 The demo uses sample accounts, bookings, identity checks, signatures and payments. It computes a local SHA-256 hash of a sample transaction record to illustrate the proposal’s blockchain reference.
 
