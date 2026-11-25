@@ -233,7 +233,7 @@ function verifyPage() {
     <div aria-live="polite">${lookup ? notice(lookup.owner ? `<b>${escape(lookup.serial)}</b> · Current owner ${lookup.owner} · ${lookup.status}` : "No ticket matches that serial.",lookup.owner?"green":"red",lookup.owner?"check":"flag"):""}</div></section></div>`;
 }
 function ticketsPage() {
-  return `${heading("","My tickets","View your demo tickets and simulate venue admission.",navButton("Buy resale tickets","home","","secondary"))}
+  return `${heading("","My tickets","Open a ticket to check in or review its transaction.",navButton("Buy resale tickets","home","","secondary"))}
     ${state.orders.length ? `<div class="two">${[...state.orders].reverse().map(ticketCard).join("")}</div>` :
     `<section class="panel empty">${icon("wallet","lg")}<h2>No tickets yet</h2><p>Accept a resale offer or try one of the official ticket flows.</p>${navButton("Open the resale waitlist","home")}</section>`}`;
 }
@@ -296,7 +296,7 @@ function guidePage() {
     ["Settle a transaction","Deposit both assets, release the tickets and check in to pay the seller.","Open transactions","transactions"],
     ["Test a dispute","After ticket delivery, open a dispute and compare the two kinds of evidence.","Open transactions","transactions"]
   ];
-  return `${heading("Team HEXA · EMIA2020","Demo guide","A sold-out show pushes John to the resale market. Use the exchange to see what buyers can check before paying and how sellers can show a transfer was authorized.")}
+  return `${heading("","Demo guide","Follow a ticket from the waitlist to venue check-in.")}
   <section>${sectionHead("Try the exchange")}<div class="guide-paths">${journeys.map(([title,description,label,route])=>`<section class="guide-path"><h3>${title}</h3><p>${description}</p>${navButton(label,route,"","text")}</section>`).join("")}</div></section>
   <section class="section">${sectionHead("Original 12 feature demos","These walkthroughs cover the initial Lucidspark ideas.")}
     <div class="feature-grid">${features.map(([label,target,arg])=>`<button class="feature-link" data-nav="${target}" data-arg="${arg||""}">${label}</button>`).join("")}</div>
@@ -316,6 +316,9 @@ const renderers = {
   account:accountPage, organizer:organizerPage, guide:guidePage
 };
 function render() {
+  const navigating = content.dataset.page !== page;
+  content.dataset.page = page;
+  content.classList.toggle("page-entering", navigating);
   mainNav.innerHTML = mainPages.map(([key,label]) =>
     `<button class="nav-button" data-nav="${key}"${page===key?' aria-current="page"':""}>${label}</button>`
   ).join("");
