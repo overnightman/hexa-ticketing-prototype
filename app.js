@@ -37,9 +37,9 @@ const journeys = [
   {route:"resale", symbol:"clock", audience:"For buyers", tone:"orange", title:"Resale waitlist",
     description:"Set your seat preferences and review a private offer when a listing matches.", label:"Open waitlist", cover:"#48312d", color:"#ffac88"},
   {route:"sell", symbol:"shield", audience:"For sellers", tone:"blue", title:"Verified listings",
-    description:"Check your booking, set your asking price and add tickets to the matching pool.", label:"Open seller tools", cover:"#303153", color:"#a7baff"},
+    description:"Set your price, attach a ticket or proof, and complete the demo checks.", label:"Open seller tools", cover:"#303153", color:"#a7baff"},
   {route:"transactions", symbol:"wallet", audience:"For both sides", tone:"green", title:"Escrow and disputes",
-    description:"Track deposits, ticket delivery and seller payout after verified venue entry.", label:"Open transactions", cover:"#23443f", color:"#8ae1bb"}
+    description:"Follow the seller’s ticket transfer, the buyer’s payment and the payout after the event.", label:"Open transactions", cover:"#23443f", color:"#8ae1bb"}
 ];
 const feedbackTasks = ["Buyer waitlist","Seller listing","Escrow and disputes","Ticket verification","Other"];
 const demoSerial = "HX-RS-DEMO";
@@ -49,12 +49,15 @@ const watermarkResults = {
   duplicate: ["Duplicate detected","red","This watermark appears on a duplicate ticket."]
 };
 
+const loginView = document.querySelector("#login-view");
+const exchangeShell = document.querySelector("#exchange-shell");
 const content = document.querySelector("#content");
 const dialog = document.querySelector("#dialog");
 const toast = document.querySelector("#toast");
 const sidebar = document.querySelector("#sidebar");
 const menu = document.querySelector("#mobile-menu");
 const storageKey = "hexa-demo-v1";
+const sessionKey = "hexa-demo-iam-session";
 let toastTimer, dialogView = "", dialogParam = "", dialogAlert = "", dialogAnchor;
 let workGeneration = 0;
 let modalBusy = false;
@@ -66,7 +69,7 @@ function loadState() {
   try {
     const saved = JSON.parse(localStorage.getItem(storageKey));
     if (!saved) return fresh;
-    const exchange = {...fresh.exchange, ...saved.exchange};
+    const exchange = restoreExchange(saved.exchange);
     const watermark = typeof saved.watermark === "string" ? saved.watermark : saved.watermark?.kind;
     const serial = saved.serial || saved.ownership?.serial;
     const savedSerial = serial && (serial === demoSerial || exchange.trades.some(trade => trade.order === serial)) ? serial : "";
@@ -82,6 +85,7 @@ function loadState() {
 }
 
 let state = loadState();
+let signedIn = readSession();
 let page = "home";
 let section = "";
 const escape = (value="") => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -126,8 +130,8 @@ function verifyPage() {
   const checking = pending.has("watermark");
   const trade = state.serial && getExchange().trades.find(item => item.order === state.serial);
   const match = trade || state.serial === demoSerial;
-  const status = trade?.phase === "refunded" ? "Revoked after refund" : trade?.phase === "settled" ? "Checked in" : "Verified resale ticket";
   const revoked = trade?.phase === "refunded";
+  const status = revoked ? "Revoked after refund" : (trade?.admittedAt || trade?.phase === "settled") ? "Checked in" : "Verified resale ticket";
   return `${heading("Ticket protection","Verify a ticket","Check a sample watermark or look up the status of a resale ticket.")}
     <div class="two">
     <section class="panel"><h2>Watermark check</h2><p>Try a genuine, altered or duplicate resale ticket sample.</p>
@@ -150,13 +154,13 @@ function ticketsPage() {
   const tickets = getExchange().trades.filter(trade => trade.order).reverse();
   return `${heading("Ticket wallet","My tickets","Open a resale ticket to check in at the venue or review its transaction.")}
     ${tickets.length ? `<div class="two">${tickets.map(ticketCard).join("")}</div>` :
-    `<section class="panel empty">${icon("ticket","lg")}<h2>No tickets yet</h2><p>Tickets from the resale waitlist appear here once both deposits clear and the seats are released.</p>${navButton("Open the resale waitlist","resale")}</section>`}`;
+    `<section class="panel empty">${icon("ticket","lg")}<h2>No tickets yet</h2><p>Your resale tickets appear here as soon as your signed demo payment reaches HEXA.</p>${navButton("Open the resale waitlist","resale")}</section>`}`;
 }
 
 function ticketCard(trade) {
   const refunded = trade.phase === "refunded";
-  const status = refunded ? "Refunded" : trade.phase === "settled" ? "Checked in" : "Watermarked";
-  const canCheckIn = trade.phase === "issued" && !disputeUnderReview(trade);
+  const status = refunded ? "Refunded" : (trade.admittedAt || trade.phase === "settled") ? "Checked in" : "Watermarked";
+  const canCheckIn = trade.phase === "issued" && !trade.admittedAt && !disputeUnderReview(trade);
   return `<article class="panel ticket" id="${trade.order}"><div class="ticket-head">
     <div><span class="eyebrow">Waitlist resale</span><h2>${resaleEvent.name}</h2></div>${pill(status,refunded ? "orange" : "green","ticket")}</div>
     <p>${seatLabel(listingById(trade.listing),trade.seats)}</p>
@@ -167,17 +171,16 @@ function ticketCard(trade) {
 }
 
 function accountPage() {
-  const verified = getExchange().buyerVerified;
-  return `${heading("Exchange identity","My account","Manage the sample identity used to join the resale waitlist.")}
+  return `${heading("Exchange identity","My account","You’re signed in to the resale exchange with a sample iAM Smart identity.")}
     <div class="two"><section class="panel">
-      <div class="row wrap"><h2>Alex Chan</h2>${verified ? pill("Verified","green","check") : pill("Verification required","orange")}</div>
-      <p>${verified ? "Sample account reference HX-0284." : "Complete the sample iAM Smart check to join the waitlist."}</p>
-      ${verified ? navButton("Open the resale waitlist","resale","","secondary") : button("Verify your demo account","open",{arg:"exchange-account",variant:"secondary"})}
+      <div class="row wrap"><h2>Alex Chan</h2>${pill("iAM Smart verified","green","check")}</div>
+      <p>Sample account reference HX-0284.</p>
+      ${button("Sign out","sign-out",{variant:"secondary"})}
     </section><section class="panel"><h2>What sellers see</h2><p>Sellers see your verification status and the total number of buyers waiting. Your name and queue position stay private.</p></section></div>`;
 }
 
 function guidePage() {
-  return `${heading("Team HEXA · EMIA2020","Demo guide","Follow a matched resale offer through ticket delivery and payment after venue entry.")}
+  return `${heading("Team HEXA · EMIA2020","Demo guide","List a ticket, join the waitlist as a buyer, then complete the seller’s transfer and the buyer’s payment. Finish by simulating the event ending.")}
   <div class="three">${journeys.map(({symbol,title,description,label,route}) => `<section class="panel route-card">${icon(symbol,"lg")}<h3>${title}</h3><p>${description}</p>${navButton(label,route,"","text")}</section>`).join("")}</div>
   <section class="section two"><section class="panel"><h2>Record testing feedback</h2><p>Ask a tester to complete one path. Record where they hesitated and what you would change.</p>
   ${form("feedback",`${field("task","Scenario",`<select id="task" name="task">${feedbackTasks.map(task => `<option>${task}</option>`).join("")}</select>`)}
@@ -185,7 +188,7 @@ function guidePage() {
   ${field("iteration","What would you change?",'<input id="iteration" name="iteration" required maxlength="180" placeholder="Describe a change to test next">')}
   <div class="form-actions">${submit("Save feedback","")}</div>`)}
   ${state.feedback.map(note => `<div class="list-row"><strong>${escape(note.task)}</strong><p>${escape(note.observation)}</p><small>Next iteration · ${escape(note.iteration)}</small></div>`).join("")}</section>
-  <aside class="panel"><h2>Reset the demo</h2><p>Clear demo waitlist progress, listings, transactions and account verification. Testing notes stay in this browser.</p>${button("Reset demo progress","open",{arg:"reset",variant:"danger"})}</aside></section>`;
+  <aside class="panel"><h2>Reset the demo</h2><p>Clear demo waitlist progress, listings and transactions. Testing notes stay in this browser.</p>${button("Reset demo progress","open",{arg:"reset",variant:"danger"})}</aside></section>`;
 }
 
 const renderers = {
@@ -194,6 +197,9 @@ const renderers = {
 };
 
 function render() {
+  if (!signedIn) return;
+  loginView.hidden = true;
+  exchangeShell.hidden = false;
   document.querySelector("#nav").innerHTML = navigation.map(([label, links]) => `<div class="nav-label">${label}</div>${links.map(([key,text,symbol]) =>
     `<button type="button" class="nav-button" data-nav="${key}"${page===key ? ' aria-current="page"' : ""}>${icon(symbol)}${text}</button>`).join("")}`).join("");
   document.querySelector("#crumb").textContent = pages.find(([route]) => route === page)[1];
@@ -203,6 +209,48 @@ function render() {
 function save() {
   try { localStorage.setItem(storageKey, JSON.stringify(state)); }
   catch { /* The demo remains usable when browser storage is disabled. */ }
+}
+
+function readSession() {
+  try { return sessionStorage.getItem(sessionKey) === "verified"; }
+  catch { return false; }
+}
+
+function setSession(verified) {
+  signedIn = verified;
+  try {
+    if (verified) sessionStorage.setItem(sessionKey,"verified");
+    else sessionStorage.removeItem(sessionKey);
+  } catch { /* The session still works until this page closes. */ }
+}
+
+function showLogin(focus=false) {
+  exchangeShell.hidden = true;
+  content.replaceChildren();
+  document.querySelector("#nav").replaceChildren();
+  loginView.hidden = false;
+  if (focus) loginView.querySelector("button").focus();
+}
+
+function simulateLogin() {
+  if (!dialog.open || dialogView !== "iam-login" || signedIn) return;
+  delay("iam-login","Checking the demo QR scan…",() => {
+    setSession(true);
+    closeDialog();
+    routeFromHash(true);
+    updateExchangeClock();
+    notify("Signed in with demo iAM Smart.");
+  },1050);
+}
+
+function signOut() {
+  workGeneration++;
+  pending.clear();
+  clearTimeout(toastTimer);
+  toast.textContent = "";
+  setSession(false);
+  history.replaceState(null,"",location.href.split("#")[0]);
+  showLogin(true);
 }
 
 function notify(text) {
@@ -224,7 +272,7 @@ function commit(message="") {
 }
 
 function navigate(route, arg="", writeHash=true, focus=true) {
-  if (modalBusy) return;
+  if (!signedIn || modalBusy) return;
   if (dialog.open) closeDialog();
   page = Object.hasOwn(renderers, route) ? route : "home";
   const knownSection = (page === "transactions" && tradeById(arg)) ||
@@ -245,6 +293,7 @@ function navigate(route, arg="", writeHash=true, focus=true) {
 }
 
 function routeFromHash(focus=false) {
+  if (!signedIn) return showLogin(focus);
   const [target,arg] = location.hash.slice(1).split("/");
   if (target === "content" && content.hasChildNodes()) return;
   navigate(target || "home",arg || "",false,focus);
@@ -266,9 +315,18 @@ document.addEventListener("keydown",event => {
 const modalForm = (key, inner, label, symbol="") => form(key,`${inner}<div class="form-actions">${submit(label,symbol)}</div>`);
 
 function renderDialog() {
-  const [title,body] = dialogView === "reset"
-    ? ["Reset the demo?",`<p>Your demo exchange progress will be cleared. Testing notes will stay in this browser.</p>${button("Reset demo progress","reset",{variant:"danger"})}`]
-    : exchangeDialog(dialogView,dialogParam);
+  let title, body;
+  if (dialogView === "iam-login") {
+    title = "Scan the iAM Smart QR code";
+    body = `<p>Simulate a scan to approve this demo sign-in.</p>
+      <img class="iam-qr" src="data:image/png;base64,/* IAM_DEMO_QR */" width="232" height="232" alt="Demo iAM Smart sign-in QR code">
+      ${button("Simulate scanning QR code","iam-scan")}`;
+  } else if (dialogView === "reset") {
+    title = "Reset the demo?";
+    body = `<p>Your demo exchange progress will be cleared. Testing notes will stay in this browser.</p>${button("Reset demo progress","reset",{variant:"danger"})}`;
+  } else {
+    [title, body] = exchangeDialog(dialogView,dialogParam);
+  }
   dialog.innerHTML = `<div class="dialog-top"><h2 id="dialog-title">${title}</h2><button type="button" class="icon-button" data-action="close" aria-label="Close dialog">${icon("close","sm")}</button></div>
     <div class="dialog-body">${body}<div id="dialog-alert" aria-live="polite">${dialogAlert}</div></div>`;
 }
@@ -285,7 +343,6 @@ function openDialog(arg) {
 function closeDialog() {
   if (modalBusy) return;
   dialog.close();
-  if (dialogView === "exchange-account") queueDraft = null;
   dialogView = "";
   dialogParam = "";
   dialogAlert = "";
@@ -333,6 +390,7 @@ function checkWatermark(kind) {
 
 const actions = {
   open:openDialog, close:closeDialog,
+  "sign-out":signOut,
   "verify-sample":checkWatermark,
   "fill-serial":() => {
     const input = document.querySelector("#serial");
@@ -342,7 +400,6 @@ const actions = {
   reset:() => {
     workGeneration++;
     pending.clear();
-    queueDraft = null;
     sellerDraft = null;
     state = {...initialState(),feedback:state.feedback};
     closeAndCommit("Demo reset. Your feedback was kept.");
@@ -367,6 +424,13 @@ const forms = {
 document.addEventListener("click",event => {
   const control = event.target.closest("[data-nav],[data-action]");
   if (!control || control.disabled) return;
+  if (!signedIn) {
+    const action = control.dataset.action;
+    if (action === "iam-login") openDialog("iam-login");
+    if (action === "iam-scan") simulateLogin();
+    if (action === "close") closeDialog();
+    return;
+  }
   if (control.dataset.nav) navigate(control.dataset.nav,control.dataset.arg || "");
   else (exchangeActions[control.dataset.action] || actions[control.dataset.action])?.(control.dataset.arg || "");
 });
@@ -375,9 +439,12 @@ document.addEventListener("submit",event => {
   const handler = exchangeForms[key] || forms[key];
   if (!handler) return;
   event.preventDefault();
+  if (!signedIn) return;
   handler(new FormData(event.target));
 });
-document.addEventListener("change",event => handleExchangeChange(event.target));
+document.addEventListener("change",event => {
+  if (signedIn) handleExchangeChange(event.target);
+});
 
 routeFromHash();
 updateExchangeClock();

@@ -6,6 +6,9 @@ const offerPriorities = {
 };
 const resaleMarketPrice = 720;
 const paymentWindow = 30 * 60 * 1000;
+const escrowAccount = "Platform@fake_account";
+const initialWaitlistLength = 12;
+const activeTradePhases = ["seller", "offered", "pending"];
 const proofSamples = {
   valid: {label: "HX-PROOF-42 · Booking confirmed", section: "Lower bowl", row: "E", seats: [4, 5, 6]},
   duplicate: {label: "HX-PROOF-24 · Already listed", section: "Floor", row: "F", seats: [12, 13, 14]},
@@ -22,7 +25,7 @@ const demoListings = [
   {id: "R-208", section: "Lower bowl", row: "G", seats: [14, 15], price: 670, split: true, release: 3}
 ];
 const initialExchange = () => ({
-  buyerVerified: false, sellers: [], queue: null, requests: 0, offer: null, round: 0, movedOn: {}, trades: []
+  sellers: [], queue: null, requests: 0, round: 0, movedOn: {}, trades: []
 });
 const getExchange = () => state.exchange;
 const listings = () => [...demoListings, ...getExchange().sellers];
@@ -30,8 +33,30 @@ const listingById = id => listings().find(listing => listing.id === id);
 const tradeById = id => getExchange().trades.find(trade => trade.id === id);
 const selectedTrade = () => tradeById(section) || getExchange().trades.at(-1);
 const disputeUnderReview = trade => ["review","referred"].includes(trade?.dispute?.status);
-let queueDraft = null;
+const activeTrade = () => {
+  const {queue,trades} = getExchange();
+  return queue && trades.find(trade => trade.request === queue.id && activeTradePhases.includes(trade.phase));
+};
+const sellerCanTransfer = trade => trade && !trade.seller && ["seller","pending"].includes(trade.phase);
+const buyerCanPay = trade => trade?.phase === "pending" && trade.seller && !trade.buyer;
+const paymentExpired = trade => trade.seller && !trade.buyer && trade.deadline && Date.now() >= trade.deadline;
+const demoBuyersAhead = exchange => exchange.round ? 0 : initialWaitlistLength;
 let sellerDraft = null;
+
+function restoreExchange(saved) {
+  if (!saved) return initialExchange();
+  const {sellers=[], queue=null, requests=0, round=0, movedOn={}, trades=[]} = saved;
+  const exchange = {sellers,queue,requests,round,movedOn,trades};
+  for (const trade of trades) {
+    if (trade.phase === "held" && trade.buyer && trade.seller) issueTickets(trade,queue);
+  }
+  const oldOffer = saved.offer;
+  if (oldOffer && queue?.status === "offered") {
+    const listing = [...demoListings,...sellers].find(item => item.id === oldOffer.listing);
+    if (listing) addMatchedTrade(exchange,listing,oldOffer.available,oldOffer.suggested);
+  }
+  return exchange;
+}
 
 function hasAdjacentSeats(seats) {
   const ordered = [...seats].sort((a, b) => a - b);
@@ -43,7 +68,7 @@ function availableSeats(listing) {
   const unavailable = new Set(exchange.movedOn[listing.id]);
   for (const trade of exchange.trades) {
     if (trade.listing === listing.id && trade.phase !== "cancelled") {
-      trade.seats.forEach(seat => unavailable.add(seat));
+      (trade.available ?? trade.seats).forEach(seat => unavailable.add(seat));
     }
   }
   return listing.seats.filter(seat => !unavailable.has(seat));
@@ -85,8 +110,18 @@ function compareMatches(a, b, priority) {
 function placeInQueue(preferences) {
   const exchange = getExchange();
   exchange.requests = (exchange.requests || 0) + 1;
-  exchange.queue = {...preferences, id: exchange.requests, status: "queued", position: exchange.round ? 1 : 3, message: ""};
-  exchange.offer = null;
+  exchange.queue = {...preferences, id: exchange.requests, status: "queued", position: demoBuyersAhead(exchange) + 1, message: ""};
+}
+
+function addMatchedTrade(exchange, listing, available, seats) {
+  const trade = {
+    id: `HX-${1001 + exchange.trades.length}`, listing: listing.id, seats,
+    available: listing.split ? available : seats, total: quote(listing,seats),
+    request: exchange.queue.id, phase: "seller", buyer: false, seller: false, dispute: null
+  };
+  exchange.trades.push(trade);
+  exchange.queue.status = "seller";
+  exchange.queue.message = "";
 }
 
 function releaseListings() {
@@ -104,68 +139,52 @@ function releaseListings() {
     commit();
     return;
   }
-  exchange.offer = {
-    listing: best.listing.id, available: best.available, suggested: best.seats,
-    deadline: Date.now() + paymentWindow
-  };
-  queue.status = "offered";
-  queue.message = "";
-  commit("A matching offer is ready to review.");
+  addMatchedTrade(exchange,best.listing,best.available,best.seats);
+  commit("Match found. The seller needs to transfer the tickets.");
 }
 
-function passOffer(expired) {
+function acceptSeats(trade, seats) {
   const exchange = getExchange();
-  const offer = exchange.offer;
-  if (!offer) return;
-  const retired = exchange.movedOn[offer.listing] || [];
-  exchange.movedOn[offer.listing] = [...retired, ...offer.suggested];
-  exchange.offer = null;
-  exchange.queue.status = expired ? "expired" : "queued";
-  exchange.queue.message = expired
-    ? "The offer moved to the next buyer and your waitlist place expired."
-    : "The offer moved to the next buyer. You kept your position.";
-}
-
-function lockListing(offer, seats) {
-  const exchange = getExchange();
-  const listing = listingById(offer.listing);
-  const trade = {
-    id: `HX-${1001 + exchange.trades.length}`, listing: listing.id, seats,
-    total: quote(listing, seats), request: exchange.queue.id, phase: "pending", deadline: offer.deadline,
-    buyer: false, seller: false, awardAt: null, dispute: null
-  };
-  exchange.offer = null;
+  trade.seats = seats;
+  trade.total = quote(listingById(trade.listing),seats);
+  trade.phase = "pending";
+  delete trade.available;
   exchange.queue.status = "checkout";
-  exchange.trades.push(trade);
   navigate("transactions", trade.id);
 }
 
-function cancelTrade(trade, expired = false) {
-  if (!["pending", "held"].includes(trade.phase)) return;
+const cancellation = {
+  expired: ["Payment window expired","The offer moved to the next buyer and your waitlist place expired."],
+  declined: ["Offer declined","The offer moved to the next buyer. You kept your position."],
+  withdrawn: ["One side withdrew","The exchange was cancelled. You’re back in the waitlist."]
+};
+
+function cancelTrade(trade, outcome="withdrawn") {
+  if (!trade || !activeTradePhases.includes(trade.phase)) return false;
   const exchange = getExchange();
   const queue = exchange.queue;
+  const [reason,message] = cancellation[outcome];
   trade.phase = "cancelled";
-  trade.cancelledBy = expired ? "Payment window expired" : "One side withdrew";
-  if (expired) {
+  trade.cancelledBy = reason;
+  delete trade.available;
+  if (outcome !== "withdrawn") {
     const retired = exchange.movedOn[trade.listing] || [];
     exchange.movedOn[trade.listing] = [...retired,...trade.seats];
   }
-  if (queue?.status !== "checkout") return;
-  queue.status = expired ? "expired" : "queued";
-  queue.message = expired
-    ? "The payment window ended and your waitlist place expired."
-    : "The exchange was cancelled. You’re back in the waitlist.";
+  if (queue?.id === trade.request) {
+    queue.status = outcome === "expired" ? "expired" : "queued";
+    queue.message = message;
+  }
+  return true;
 }
 
 function updateExchangeClock() {
-  const exchange = getExchange();
+  if (!signedIn) return;
+  const trade = activeTrade();
   const now = Date.now();
-  const active = exchange.trades.find(trade => trade.phase === "pending" && !trade.buyer);
-  if (exchange.offer && now >= exchange.offer.deadline) {
-    passOffer(true);
-    commit("Offer expired.");
-  } else if (active && now >= active.deadline && !modalBusy) {
-    cancelTrade(active, true);
+  if (trade && paymentExpired(trade) && !modalBusy) {
+    cancelTrade(trade,"expired");
+    if (dialog.open && dialogParam === trade.id) closeDialog();
     commit("Payment window expired.");
   }
   document.querySelectorAll("[data-deadline]").forEach(timer => {
@@ -174,35 +193,42 @@ function updateExchangeClock() {
   });
 }
 
-function depositTrade(trade, role) {
-  if (!trade || trade.phase !== "pending" || trade[role]) return;
-  if (!trade.buyer && Date.now() >= trade.deadline) {
-    cancelTrade(trade, true);
-    closeAndCommit("Payment window expired.");
-    return;
-  }
-  delay(`exchange-${role}-deposit`, "Checking the sample biometric reference and iAM Smart signature…", async () => {
-    const generation = workGeneration;
-    if (trade.phase !== "pending") return;
-    if (!trade.buyer && Date.now() >= trade.deadline) {
-      cancelTrade(trade, true);
+function signTransfer(trade, role) {
+  const isSeller = role === "seller";
+  if (dialogView !== `exchange-${role}-sign` || dialogParam !== trade?.id) return;
+  if (isSeller ? !sellerCanTransfer(trade) : !buyerCanPay(trade)) return;
+  delay(`exchange-${role}-signature`,"Verifying the simulated iAM Smart signature…",() => {
+    if (!isSeller && paymentExpired(trade)) {
+      cancelTrade(trade,"expired");
       closeAndCommit("Payment window expired.");
       return;
     }
     trade[role] = true;
     if (trade.buyer && trade.seller) {
-      trade.phase = "held";
-      trade.record = {
-        transaction: trade.id, listing: trade.listing, seats: [...trade.seats],
-        amountHKD: trade.total, buyerSignature: `IAM-SAMPLE-B-${trade.id}`,
-        sellerSignature: `IAM-SAMPLE-S-${trade.id}`,
-        buyerVectorRef: `VECTOR-SAMPLE-B-${trade.id}`, sellerVectorRef: `VECTOR-SAMPLE-S-${trade.id}`
-      };
-      trade.hash = await hashExchangeRecord(trade.record);
+      completePayment(trade);
+    } else {
+      trade.deadline = Date.now() + paymentWindow;
+      if (trade.phase === "seller") {
+        trade.phase = "offered";
+        getExchange().queue.status = "offered";
+      }
+      closeAndCommit("Ticket transfer signed. The buyer’s offer is ready.");
     }
-    if (generation !== workGeneration) return;
-    closeAndCommit(trade.phase === "held" ? "Both deposits are held in escrow." : "Deposit held in demo escrow.");
-  }, 1150);
+  },900);
+}
+
+async function completePayment(trade) {
+  const generation = workGeneration;
+  trade.record = {
+    transaction: trade.id, listing: trade.listing, seats: [...trade.seats], escrowAccount,
+    amountHKD: trade.total, buyerSignature: `IAM-SAMPLE-B-${trade.id}`,
+    sellerSignature: `IAM-SAMPLE-S-${trade.id}`,
+    buyerVectorRef: `VECTOR-SAMPLE-B-${trade.id}`, sellerVectorRef: `VECTOR-SAMPLE-S-${trade.id}`
+  };
+  trade.hash = await hashExchangeRecord(trade.record);
+  if (generation !== workGeneration) return;
+  issueTickets(trade,getExchange().queue);
+  closeAndCommit("Payment secured in escrow. Your tickets are in My tickets.");
 }
 
 async function hashExchangeRecord(record) {
@@ -215,29 +241,37 @@ async function hashExchangeRecord(record) {
   }
 }
 
-function deliverExchangeTickets(trade) {
-  if (trade?.phase !== "held") return;
-  const queue = getExchange().queue;
+function issueTickets(trade, queue) {
   trade.phase = "issued";
   trade.order = `HX-RS-${trade.id.slice(3)}`;
-  if (queue?.status === "checkout") {
+  if (queue?.id === trade.request && queue.status === "checkout") {
     queue.fulfilled = Math.min(queue.quantity, queue.fulfilled + trade.seats.length);
     queue.status = queue.fulfilled < queue.quantity ? "queued" : "filled";
     queue.message = queue.status === "queued"
       ? "Tickets delivered. You’re still queued for the rest of your request."
       : "Your request is filled.";
   }
-  commit("Tickets delivered. Payout stays in escrow until check-in.");
 }
 
 function finishExchangeCheckin(trade) {
-  if (!trade || trade.phase !== "issued" || disputeUnderReview(trade)) return;
+  if (!trade || trade.phase !== "issued" || trade.admittedAt || disputeUnderReview(trade)) return;
   delay("exchange-entry", "Checking the sample ticket with the venue…", () => {
-    trade.phase = "settled";
-    trade.awardAt = Date.now();
-    closeAndCommit("Attendance confirmed. Seller payout released.");
+    trade.admittedAt = Date.now();
+    closeAndCommit("Venue entry verified. Payout stays in escrow until the event ends.");
     navigate("transactions", trade.id);
   }, 1200);
+}
+
+function finishEvent(trade) {
+  if (trade?.phase !== "issued" || disputeUnderReview(trade)) return;
+  delay("exchange-event","Closing the sample event and confirming venue admission…",() => {
+    const completedAt = Date.now();
+    trade.admittedAt ||= completedAt;
+    trade.endedAt = completedAt;
+    trade.awardAt = completedAt;
+    trade.phase = "settled";
+    closeAndCommit("Event complete. Seller payout released.");
+  },1050);
 }
 
 function explainDispute(trade) {
@@ -261,24 +295,24 @@ function exchangeHeading(title,description) {
 }
 
 function exchangeBuyerPage() {
-  const {queue,buyerVerified} = getExchange();
+  const {queue} = getExchange();
+  const trade = activeTrade();
   const status = queue?.status || "start";
   return `${exchangeHeading("Resale waitlist","Set your seat preferences and review a private offer when a listing matches.")}
     <div class="columns">
       <section class="panel" aria-labelledby="buy-panel-title">
         ${queue?.message ? notice(queue.message,status==="expired"?"orange":"",status==="filled"?"check":"info") : ""}
-        ${status==="offered" ? viewOffer() : showBuyerStatus(queue)}
+        ${trade?.phase === "offered" ? viewOffer(trade) : showBuyerStatus(queue,trade)}
       </section>
       <aside class="panel">
         <h2>${resaleEvent.name}</h2><p>${resaleEvent.artist} · ${resaleEvent.date} · ${resaleEvent.venue}</p>
         ${status!=="offered" ? `<div class="list-row row"><strong>Sample market price</strong><strong>${money(resaleMarketPrice)} per ticket</strong></div>` : ""}
         <div class="list-row"><strong>Private offers</strong><small>Only you see your own queue position. Buyers and sellers see verification status instead of each other’s identity.</small></div>
-        ${buyerVerified ? `<div class="actions form-actions">${pill("Demo account verified","green","check")}</div>` : ""}
       </aside>
     </div>`;
 }
 
-function showBuyerStatus(queue) {
+function showBuyerStatus(queue, trade) {
   if (queue?.status === "queued") {
     const outstanding = queue.quantity - queue.fulfilled;
     return `<div class="row wrap"><div><h2 id="buy-panel-title">Your waitlist place</h2>
@@ -286,16 +320,20 @@ function showBuyerStatus(queue) {
       <strong class="stat queue-position" aria-label="Position ${queue.position}">#${queue.position}</strong></div>
       <dl class="fact-list"><div><dt>First priority</dt><dd>${offerPriorities[queue.priority]}</dd></div>
       <div><dt>Tickets received</dt><dd>${queue.fulfilled} of ${queue.quantity}</dd></div></dl>
-      <p class="panel-note">You’ll see an offer here when a released listing matches. Your place is visible only to you.</p>
+      <p class="panel-note">The demo matching round moves through the simulated queue. Your position is visible only to you.</p>
       <div class="actions">${button("Run a matching round","exchange-match")}${button("Leave waitlist","exchange-leave",{variant:"text"})}</div>`;
   }
+  if (queue?.status === "seller" && trade) {
+    return `<h2 id="buy-panel-title">Waiting for the seller</h2>
+      <p class="panel-note">HEXA found a match. The buyer’s offer opens after the seller transfers and signs for the tickets.</p>
+      ${navButton("Open seller offer","transactions",trade.id,"secondary")}`;
+  }
   if (queue?.status === "checkout") {
-    const trade = selectedTrade();
-    return `<h2 id="buy-panel-title">Your offer is in checkout</h2><p class="panel-note">Review the signatures and deposits on the transaction page.</p>
+    return `<h2 id="buy-panel-title">Your offer is in checkout</h2><p class="panel-note">Review your payment to HEXA on the transaction page.</p>
       ${navButton("Open transaction","transactions",trade?.id || "")}`;
   }
   if (queue?.status === "filled") {
-    return `<h2 id="buy-panel-title">Your tickets are ready</h2><p class="panel-note">You received ${queue.fulfilled} of ${queue.quantity} requested tickets. Seller payout is tied to venue admission.</p>
+    return `<h2 id="buy-panel-title">Your tickets are ready</h2><p class="panel-note">You received ${queue.fulfilled} of ${queue.quantity} requested tickets. HEXA holds the seller’s payout until the event ends.</p>
       <div class="actions">${navButton("View my tickets","tickets")}${button("Request more tickets","exchange-leave",{variant:"secondary"})}</div>`;
   }
   return buyerForm(queue);
@@ -322,31 +360,31 @@ function buyerForm(prefs) {
         <span>Seats must be together<small>Leave this unchecked to receive tickets across multiple rounds.</small></span>
       </label>
       <div class="actions form-actions">${submit(prefs?.status === "expired" ? "Rejoin waitlist" : "Join waitlist")}
-        <small class="small">${getExchange().buyerVerified ? "You can review or decline any offer." : "A sample iAM Smart check is required."}</small>
+        <small class="small">You can review or decline any offer.</small>
       </div>`)}`;
 }
 
-function viewOffer() {
-  const {offer, queue} = getExchange();
-  const listing = listingById(offer.listing);
+function viewOffer(trade) {
+  const {queue} = getExchange();
+  const listing = listingById(trade.listing);
   const wanted = queue.quantity - queue.fulfilled;
-  const total = quote(listing, offer.suggested);
-  const extra = !listing.split && offer.suggested.length > wanted;
-  const seatControls = listing.split && offer.available.length > 1
+  const extra = !listing.split && trade.seats.length > wanted;
+  const seatControls = listing.split && trade.available.length > 1
     ? `<fieldset class="seat-choices"><legend>Choose seats</legend><div class="seat-list">
-        ${offer.available.map(seat => `<label class="choice"><input type="checkbox" name="seat" value="${seat}"${chosen(offer.suggested.includes(seat))}> Seat ${seat}</label>`).join("")}
+        ${trade.available.map(seat => `<label class="choice"><input type="checkbox" name="seat" value="${seat}"${chosen(trade.seats.includes(seat))}> Seat ${seat}</label>`).join("")}
       </div></fieldset>`
-    : `<strong>${seatLabel(listing, offer.suggested)}</strong>`;
-  return `<div class="row wrap"><div><h2 id="buy-panel-title">Review your offer</h2>
+    : `<strong>${seatLabel(listing, trade.seats)}</strong>`;
+  return `<div class="row wrap"><div><h2 id="buy-panel-title">Offer received (buyer)</h2>
       <p>${listing.section} · Row ${listing.row}</p></div>
-      <div class="offer-clock"><small class="small">Time to pay</small>${countdown(offer.deadline)}</div></div>
+      <div class="offer-clock"><small class="small">Time to pay</small>${countdown(trade.deadline)}</div></div>
     ${listing.warning ? notice(escape(listing.warning) + " · Identity verified","orange","flag") : '<p class="verified-text inline">'+icon("check","sm")+' Seller identity verified</p>'}
+    <p>The seller’s signed transfer is held by HEXA. Review the seats and price before paying.</p>
     ${form("exchange-accept", `<div class="form-actions">${seatControls}</div>
-      ${extra ? notice(`You asked for ${wanted}, but these ${offer.suggested.length} seats are sold as a group. You would pay ${money(total)} in total.`,"orange") : ""}
+      ${extra ? notice(`You asked for ${wanted}, but these ${trade.seats.length} seats are sold as a group. You would pay ${money(trade.total)} in total.`,"orange") : ""}
       <dl class="fact-list">
         <div><dt>Listing price per ticket</dt><dd>${money(listing.price)}</dd></div>
         <div><dt>Sample market price per ticket</dt><dd>${money(resaleMarketPrice)}</dd></div>
-        <div class="total"><dt>Total</dt><dd id="offer-total" aria-live="polite">${money(total)}</dd></div>
+        <div class="total"><dt>Total</dt><dd id="offer-total" aria-live="polite">${money(trade.total)}</dd></div>
       </dl><div id="offer-error" aria-live="polite"></div>
       <div class="actions">${submit("Continue to payment")}${button("Decline offer","exchange-decline",{variant:"secondary"})}</div>
       <div class="form-actions">${button("Simulate expiry","exchange-expire",{variant:"text"})}</div>`)}
@@ -355,22 +393,27 @@ function viewOffer() {
 
 function exchangeSellerPage() {
   const exchange = getExchange();
-  const active = ["queued","offered","checkout"].includes(exchange.queue?.status);
-  const waitlistLength = (exchange.round ? 1 : 2) + Number(active);
+  const active = ["queued","seller","offered","checkout"].includes(exchange.queue?.status);
+  const waitlistLength = demoBuyersAhead(exchange) + Number(active);
+  const trade = activeTrade();
+  const paid = exchange.trades.filter(trade => trade.phase === "settled").reduce((total,trade) => total + trade.total,0);
   return `${exchangeHeading("List tickets for resale", `${resaleEvent.name} · ${resaleEvent.venue}`)}
     <div class="columns">
       <section class="panel"><h2>Booking and price</h2>
       ${form("exchange-listing", `
-        ${field("exchange-proof","Proof of purchase",`<select id="exchange-proof" name="proof">${Object.entries(proofSamples).map(([key, sample]) => selectOption(key,sample.label,"valid")).join("")}</select>`,"Choose a sample booking record for the issuer and duplicate checks.")}
+        ${field("exchange-proof","Sample proof of purchase",`<select id="exchange-proof" name="proof">${Object.entries(proofSamples).map(([key, sample]) => selectOption(key,sample.label,"valid")).join("")}</select>`)}
+        ${field("exchange-file","Upload proof or ticket",'<input id="exchange-file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg">',"Use a sample or attach a PDF or image. The demo matches attachments to its sample booking.")}
         <p id="seller-seat-preview" class="inline seat-preview">${icon("ticket","sm")} ${seatLabel(proofSamples.valid,proofSamples.valid.seats)}</p>
         ${field("exchange-price","Price per ticket (HKD)",'<input id="exchange-price" name="price" type="number" min="1" max="5000" step="1" value="620" required>')}
         ${field("exchange-split","How to sell the seats",'<select id="exchange-split" name="split"><option value="split">Sell separately or together</option><option value="bundle">Sell as one group</option></select>')}
-        <div class="actions form-actions">${submit("Verify and list tickets")}<small class="small">Account and biometric checks are simulated.</small></div>
+        <div class="actions form-actions">${submit("Check proof with issuer")}<small class="small">Issuer and biometric checks are simulated.</small></div>
       `)}
       </section>
       <aside class="stack"><section class="panel"><h2>Waitlist length</h2>
       <div class="row list-row"><strong>Buyers waiting for ${resaleEvent.name}</strong><span class="stat queue-position" aria-live="polite">${waitlistLength}</span></div>
-      <p>Sellers see the total only.</p></section>
+      <p>Sellers see the simulated total only.</p></section>
+      ${trade ? `<section class="panel"><h2>Seller offer</h2><p>A listing matched the buyer’s request.</p>${navButton("Open seller offer","transactions",trade.id,"secondary")}</section>` : ""}
+      ${paid ? `<section class="panel"><h2>Seller payout balance</h2><span class="price wallet-value">${money(paid)}</span><p>Released after the event.</p></section>` : ""}
       <section class="panel"><h2>Your listings</h2>
         ${exchange.sellers.length ? exchange.sellers.map(listing => {
           const seats = availableSeats(listing);
@@ -382,7 +425,7 @@ function exchangeSellerPage() {
 }
 
 const dealStatus = {
-  pending: "Awaiting deposits", held: "Both deposits held", issued: "Tickets delivered",
+  seller: "Awaiting seller transfer", offered: "Buyer offer ready", pending: "Awaiting buyer payment", issued: "Tickets delivered",
   settled: "Seller paid", cancelled: "Cancelled", refunded: "Buyer refunded"
 };
 
@@ -391,31 +434,37 @@ function transactionsPage() {
   if (!trade) {
     return `${exchangeHeading("Transactions","Track payment, ticket delivery and venue admission.")}
       <section class="panel empty">${icon("ticket","lg")}<h2>No transactions yet</h2>
-        <p>Accept a waitlist offer to see the deposits and ticket delivery here.</p>
+        <p>Run a matching round from the resale waitlist to start a seller offer.</p>
         ${navButton("Open the waitlist","resale")}</section>`;
   }
   const listing = listingById(trade.listing);
   const reviewPending = disputeUnderReview(trade);
-  const status = reviewPending ? "In dispute review" : dealStatus[trade.phase];
+  const canTransfer = sellerCanTransfer(trade);
+  const canPay = buyerCanPay(trade);
+  const status = reviewPending ? "In dispute review" : canTransfer ? "Awaiting seller transfer" : dealStatus[trade.phase];
   const canDispute = !trade.dispute && trade.record && ["issued","settled"].includes(trade.phase);
   const canPurge = trade.record && trade.hash && !reviewPending && ["settled","cancelled","refunded"].includes(trade.phase);
-  const canCheckin = trade.phase === "issued" && !reviewPending;
-  return `${exchangeHeading("Transactions","Seller payout follows verified venue entry.")}
+  const canCheckin = trade.phase === "issued" && !trade.admittedAt && !reviewPending;
+  const sellerOffer = canTransfer || trade.phase === "offered";
+  const title = sellerOffer ? "Offer made (seller)" : canPay ? "Offer received (buyer)" : "Escrow &amp; delivery";
+  return `${exchangeHeading("Transactions","The seller transfers first. The buyer pays HEXA, and seller payout follows the event.")}
     ${getExchange().trades.length > 1 ? `<div class="event-picker" role="group" aria-label="Transaction history">
       ${[...getExchange().trades].reverse().map(item=>`<button class="chip" data-nav="transactions" data-arg="${item.id}" aria-pressed="${item.id === trade.id}">${item.id}</button>`).join("")}</div>` : ""}
     <div class="columns">
       <div class="stack">
         <section class="panel" aria-labelledby="escrow-title">
-          <div class="row wrap spread-heading"><div><h2 id="escrow-title">Escrow &amp; delivery</h2><p>${trade.id} · ${status}</p></div>
-            ${trade.phase === "pending" && !trade.buyer ? `<div class="offer-clock"><small>Time to pay</small>${countdown(trade.deadline)}</div>` : ""}</div>
+          <div class="row wrap spread-heading"><div><h2 id="escrow-title">${title}</h2><p>${trade.id} · ${status}</p></div>
+            ${canPay || trade.phase === "offered" ? `<div class="offer-clock"><small>Time to pay</small>${countdown(trade.deadline)}</div>` : ""}</div>
+          ${canTransfer ? `<p>Transfer ${quantityLabel((trade.available ?? trade.seats).length)} to <code class="escrow-account">${escrowAccount}</code>, then complete the biometric check and sign with iAM Smart.</p>` : ""}
+          ${canPay ? `<p>Send ${money(trade.total)} to <code class="escrow-account">${escrowAccount}</code> to receive your tickets after signing.</p>` : ""}
           ${escrowTimeline(trade)}
           <div class="actions form-actions">
-            ${trade.phase === "pending" && !trade.buyer ? button("Sign and deposit payment","open",{arg:`exchange-sign-buyer:${trade.id}`}) : ""}
-            ${trade.phase === "pending" && !trade.seller ? button("Simulate seller deposit","open",{arg:`exchange-sign-seller:${trade.id}`,variant:trade.buyer ? "" : "secondary"}) : ""}
-            ${trade.phase === "held" ? button("Release tickets to buyer","exchange-deliver",{arg:trade.id}) : ""}
+            ${canTransfer ? button("Transfer tickets to HEXA","open",{arg:`exchange-seller-transfer:${trade.id}`}) : ""}
+            ${trade.phase === "offered" ? navButton("Open buyer offer","resale") : ""}
+            ${canPay ? button("Pay to HEXA escrow","open",{arg:`exchange-buyer-payment:${trade.id}`}) : ""}
             ${canCheckin ? button("Simulate venue check-in","open",{arg:`exchange-entry:${trade.id}`}) : ""}
             ${trade.order ? navButton("View my tickets","tickets",trade.order,"secondary") : ""}
-            ${["pending","held"].includes(trade.phase) ? button("Simulate a withdrawal","open",{arg:`exchange-withdraw:${trade.id}`,variant:"text"}) : ""}
+            ${activeTradePhases.includes(trade.phase) ? button("Simulate a withdrawal","open",{arg:`exchange-withdraw:${trade.id}`,variant:"text"}) : ""}
           </div>
           ${["cancelled","refunded"].includes(trade.phase) ? navButton("Return to waitlist","resale","","text") : ""}
         </section>
@@ -429,6 +478,7 @@ function transactionsPage() {
         <p>${seatLabel(listing, trade.seats)}</p>
         <dl class="fact-list"><div><dt>Quantity</dt><dd>${trade.seats.length}</dd></div>
           <div class="total"><dt>Order total</dt><dd>${money(trade.total)}</dd></div></dl></section>
+        ${trade.phase === "issued" || trade.phase === "settled" ? payoutPanel(trade,reviewPending) : ""}
         ${trade.record || trade.hash ? `<section class="panel" id="transaction-record"><h2>Transaction record</h2>
           ${trade.record ? `<p>The hash represents the blockchain entry for both signing records.</p>` :
             "<p>Sample signing details were cleared after the event. The hash is still available.</p>"}
@@ -441,6 +491,14 @@ function transactionsPage() {
     </div>`;
 }
 
+function payoutPanel(trade, reviewPending) {
+  return `<section class="panel"><h2>Seller payout</h2>
+    ${trade.phase === "settled" ? `<span class="price wallet-value">${money(trade.total)}</span><p>Released to the seller after the event.</p>` :
+      `<p>${reviewPending ? "Held while HEXA reviews the dispute." : "Held by HEXA until the event ends."}</p>
+      ${reviewPending ? "" : button("Simulate event ending","open",{arg:`exchange-event:${trade.id}`,variant:"secondary"})}`}
+    </section>`;
+}
+
 function escrowTimeline(trade) {
   const cancelled = trade.phase === "cancelled";
   const refunded = trade.phase === "refunded";
@@ -449,13 +507,13 @@ function escrowTimeline(trade) {
   const moneyState = cancelled ? (trade.buyer ? "Returned to buyer" : "No payment deposited") : refunded
     ? "Refunded to buyer" : paid ? "Released to seller" : trade.buyer ? "Held by HEXA · buyer signed" : "Awaiting buyer signature";
   const seatState = cancelled ? (trade.seller ? "Returned to seller" : "No tickets deposited") : refunded
-    ? "Ticket access revoked" : delivered ? "In My tickets" : trade.seller ? "Held by HEXA · seller signed" : "Awaiting seller signature";
+    ? "Ticket access revoked" : delivered ? "In My tickets" : trade.seller ? "Held by HEXA · seller signed" : "Awaiting signed seller transfer";
   const entryState = cancelled ? trade.cancelledBy : refunded ? "Venue denied entry" : paid
-    ? `Admission verified · ${formatTime(trade.awardAt)}` : "Payout after successful check-in";
+    ? `Event complete · ${formatTime(trade.awardAt)}` : trade.admittedAt ? "Admission verified · awaiting event end" : "Payout after the event";
   return `<ol class="timeline">
-    ${escrowStep("Payment", moneyState, trade.buyer && !cancelled && !refunded)}
     ${escrowStep("Tickets", seatState, trade.seller && !cancelled && !refunded)}
-    ${escrowStep("Venue entry & payout", entryState, paid)}
+    ${escrowStep("Payment", moneyState, trade.buyer && !cancelled && !refunded)}
+    ${escrowStep("Event & seller payout", entryState, paid)}
   </ol>`;
 }
 
@@ -465,30 +523,48 @@ const escrowStep = (label, description, complete) =>
 function exchangeDialog(view, id) {
   const trade = tradeById(id);
   switch(view) {
-    case "exchange-account":
-      return ["Verify your demo account", `<p>In the proposed flow, iAM Smart returns a unique account reference. Other buyers and sellers see a verification status.</p>
-        ${button("Verify with demo iAM Smart","exchange-verify-account")}`];
     case "exchange-proof":
-      return ["Check proof of purchase",`<p>Checking the sample booking against its issuer and the listing pool.</p>`];
+      return ["Checking the ticket",`<p>The demo issuer API compares the booking with the ticket record and the listing pool.</p>`];
     case "exchange-list-proof-failed":
       return ["Listing could not be verified", notice(sellerDraft?.error || "Check the sample booking record.","red","flag")];
-    case "exchange-list-verified":
-      return ["Verify seller and publish", `<p>The booking matches the sample issuer record and its seats are available to list.</p>
-        <p>Sample liveness prompt: blink, then turn left. The demo records a fictional biometric reference.</p>
-        ${button("Simulate biometric check and publish","exchange-publish")}`];
-    case "exchange-sign-buyer":
-    case "exchange-sign-seller": {
-      if (!trade) break;
-      const isBuyer = view === "exchange-sign-buyer";
-      return [isBuyer ? "Sign and deposit payment" : "Sign and deposit tickets", `
-        <p>${isBuyer ? `${money(trade.total)} from your demo balance` : `${quantityLabel(trade.seats.length)} from the anonymous sample seller`} will go into escrow.</p>
-        <p>This step simulates a liveness check, an encrypted biometric reference and an iAM Smart signature.</p>
-        ${button(isBuyer ? "Simulate buyer signature" : "Simulate seller signature",isBuyer ? "exchange-buyer-sign" : "exchange-seller-sign",{arg:trade.id})}`];
-    }
+    case "exchange-listing-biometric":
+      return biometricDialog("The sample issuer API verified the booking.");
+    case "exchange-listing-ready":
+      return ["Publish verified listing", `${notice("Biometric check passed.","green","check")}
+        <p>Add the verified tickets to the waitlist’s matching pool.</p>
+        ${button("Publish listing","exchange-publish")}`];
+    case "exchange-seller-transfer":
+      if (!sellerCanTransfer(trade)) break;
+      return ["Transfer tickets to HEXA",`<p>Send ${quantityLabel((trade.available ?? trade.seats).length)} to <code class="escrow-account">${escrowAccount}</code>. HEXA holds the tickets after your biometric check and signature.</p>
+        ${button("Confirm demo ticket transfer","open",{arg:`exchange-seller-biometric:${id}`})}`];
+    case "exchange-buyer-payment":
+      if (!buyerCanPay(trade)) break;
+      return ["Payment to HEXA escrow", `<p>Send ${money(trade.total)} to <code class="escrow-account">${escrowAccount}</code>. The seller’s tickets are already held by HEXA.</p>
+        ${button("Confirm demo payment details","open",{arg:`exchange-buyer-biometric:${id}`})}`];
+    case "exchange-seller-biometric":
+      if (!sellerCanTransfer(trade)) break;
+      return biometricDialog("Verify the seller’s biometric check before signing the transfer.");
+    case "exchange-buyer-biometric":
+      if (!buyerCanPay(trade)) break;
+      return biometricDialog("Verify the buyer’s biometric check before signing the payment.");
+    case "exchange-seller-sign":
+      if (!sellerCanTransfer(trade)) break;
+      return ["Sign the ticket transfer",`${notice("Biometric check passed.","green","check")}
+        <p>Your demo signature confirms the ticket transfer to HEXA.</p>
+        ${button("Sign with iAM Smart","exchange-sign-seller",{arg:id})}`];
+    case "exchange-buyer-sign":
+      if (!buyerCanPay(trade)) break;
+      return ["Sign the escrow payment",`${notice("Biometric check passed.","green","check")}
+        <p>Your demo signature confirms payment to HEXA and releases the held tickets to you.</p>
+        ${button("Sign with iAM Smart","exchange-sign-buyer",{arg:id})}`];
     case "exchange-entry":
       if (!trade) break;
-      return ["Verify venue entry", `<p>Check the sample ticket against the venue record. Successful entry releases ${money(trade.total)} to the seller.</p>
+      return ["Verify venue entry", `<p>Check the sample ticket against the venue record. HEXA holds the payout until the event ends.</p>
         ${button("Confirm demo admission","exchange-check-in",{arg:trade.id})}`];
+    case "exchange-event":
+      if (trade?.phase !== "issued" || disputeUnderReview(trade)) break;
+      return ["Simulate the event ending",`<p>Close the sample event, confirm venue admission and release the held payment to the seller.</p>
+        ${button("Confirm event ended","exchange-end-event",{arg:id})}`];
     case "exchange-withdraw":
       if (!trade) break;
       return ["Simulate a withdrawal?", `<p>Any held payment returns to the buyer. Reserved seats return to the seller’s listing.</p>
@@ -497,7 +573,7 @@ function exchangeDialog(view, id) {
       if (!trade) break;
       return ["Open a dispute", modalForm("exchange-dispute", `
         <input type="hidden" name="trade" value="${trade.id}">
-        ${field("dispute-type","Reason",`<select id="dispute-type" name="reason">${trade.phase === "issued" ? '<option value="entry">Ticket was rejected at the venue</option>' : ""}<option value="payment">I didn’t authorize the payment</option></select>`)}
+        ${field("dispute-type","Reason",`<select id="dispute-type" name="reason">${trade.phase === "issued" && !trade.admittedAt ? '<option value="entry">Ticket was rejected at the venue</option>' : ""}<option value="payment">I didn’t authorize the payment</option></select>`)}
         <p>HEXA checks the venue’s entry record or the signed payment record, depending on the claim.</p>`,"Submit demo dispute","")];
     case "exchange-review": {
       if (!trade?.dispute) break;
@@ -523,8 +599,37 @@ function exchangeDialog(view, id) {
   return ["Demo transaction","<p>Open a transaction to use this control.</p>"];
 }
 
+function biometricDialog(description) {
+  return ["Biometric check",`<p>${description}</p>
+    <div class="camera-preview" role="img" aria-label="Simulated camera preview. No real camera is used.">
+      <span class="face-frame">${icon("user","lg")}</span><span class="small">Simulated camera preview</span>
+    </div>
+    ${button("Start biometric check","exchange-biometric")}`];
+}
+
+function runBiometric() {
+  const [,role,step] = dialogView.split("-");
+  if (step !== "biometric") return;
+  const id = dialogParam;
+  const trade = tradeById(id);
+  const eligible = {listing:sellerDraft?.verified, seller:sellerCanTransfer(trade), buyer:buyerCanPay(trade)};
+  if (!eligible[role]) return;
+  dialog.querySelector(".camera-preview")?.classList.add("scanning");
+  delay("exchange-biometric","Opening the demo camera and analyzing the sample face…",() => {
+    if (role === "listing") {
+      sellerDraft.biometric = true;
+      openDialog("exchange-listing-ready");
+    } else if (role === "buyer" && paymentExpired(trade)) {
+      cancelTrade(trade,"expired");
+      closeAndCommit("Payment window expired.");
+    } else {
+      openDialog(`exchange-${role}-sign:${id}`);
+    }
+  },1200);
+}
+
 function beginListing(data) {
-  const proof = String(data.get("proof"));
+  const proof = data.get("file")?.size ? "valid" : String(data.get("proof"));
   const price = Number(data.get("price"));
   if (!Object.hasOwn(proofSamples, proof) || !Number.isInteger(price) || price < 1 || price > 5000) {
     notify("Choose a sample booking and an asking price between HK$1 and HK$5,000.");
@@ -532,44 +637,43 @@ function beginListing(data) {
   }
   sellerDraft = {proof, price, split: data.get("split") === "split"};
   openDialog("exchange-proof");
-  delay("exchange-proof", "Checking the sample issuer record and duplicate listings…", () => {
+  delay("exchange-proof", "Running the simulated issuer API and duplicate check…", () => {
     if (proof === "invalid") sellerDraft.error = "The issuer could not verify this sample booking.";
     if (listings().some(listing => listing.proof === proof)) {
       sellerDraft.error = "These tickets are already in the listing pool. Duplicate listings are blocked.";
     }
-    openDialog(sellerDraft.error ? "exchange-list-proof-failed" : "exchange-list-verified");
+    sellerDraft.verified = !sellerDraft.error;
+    openDialog(sellerDraft.verified ? "exchange-listing-biometric" : "exchange-list-proof-failed");
   }, 850);
 }
 
 function publishListing() {
-  if (!sellerDraft || sellerDraft.error) return;
-  const draft = sellerDraft;
-  delay("exchange-publish", "Running the simulated liveness and biometric checks…", () => {
-    const exchange = getExchange();
-    const {section, row, seats} = proofSamples[draft.proof];
-    exchange.sellers.push({
-      id: `R-${301 + exchange.sellers.length}`, proof: draft.proof, section, row, seats,
-      price: draft.price, split: draft.split, release: exchange.round + 1
-    });
-    sellerDraft = null;
-    closeAndCommit("Listing verified and added to the matching pool.");
-  }, 1250);
+  if (dialogView !== "exchange-listing-ready" || !sellerDraft?.biometric) return;
+  const exchange = getExchange();
+  const {proof,price,split} = sellerDraft;
+  const {section,row,seats} = proofSamples[proof];
+  exchange.sellers.push({
+    id: `R-${301 + exchange.sellers.length}`, proof, section, row, seats, price, split, release: exchange.round + 1
+  });
+  sellerDraft = null;
+  closeAndCommit("Listing verified and added to the matching pool.");
 }
 
 function acceptExchangeOffer(data) {
-  const {offer, queue} = getExchange();
-  if (!offer) return;
-  if (Date.now() >= offer.deadline) {
-    passOffer(true);
+  const {queue} = getExchange();
+  const trade = activeTrade();
+  if (trade?.phase !== "offered" || !trade.seller) return;
+  if (paymentExpired(trade)) {
+    cancelTrade(trade,"expired");
     commit("Offer expired.");
     return;
   }
-  const listing = listingById(offer.listing);
+  const listing = listingById(trade.listing);
   const want = queue.quantity - queue.fulfilled;
-  const seats = listing.split && offer.available.length > 1
+  const seats = listing.split && trade.available.length > 1
     ? Array.from(new Set(data.getAll("seat").map(Number))).sort((a,b) => a-b)
-    : offer.suggested;
-  const valid = seats.length > 0 && seats.every(seat => offer.available.includes(seat));
+    : trade.seats;
+  const valid = seats.length > 0 && seats.every(seat => trade.available.includes(seat));
   const fits = !listing.split || seats.length <= want;
   const grouped = !queue.grouped || ((listing.split ? seats.length === want : seats.length >= want) && hasAdjacentSeats(seats));
   if (!valid || !fits || !grouped) {
@@ -577,7 +681,7 @@ function acceptExchangeOffer(data) {
     document.querySelector("#offer-error").innerHTML = notice(explanation,"red");
     return;
   }
-  lockListing(offer, seats);
+  acceptSeats(trade,seats);
 }
 
 function evaluateDispute(trade, evidence) {
@@ -628,31 +732,30 @@ function compareExchangeRecord(trade, edited) {
   }, 500);
 }
 
+function respondToOffer(outcome) {
+  const trade = activeTrade();
+  if (trade?.phase !== "offered") return;
+  if (paymentExpired(trade)) outcome = "expired";
+  if (cancelTrade(trade,outcome)) commit(outcome === "expired" ? "Offer expired." : "Offer declined. You’re still in the waitlist.");
+}
+
 const exchangeActions = {
   "exchange-match": releaseListings,
   "exchange-leave": () => {
+    if (activeTrade()) return;
     getExchange().queue = null;
     commit();
   },
-  "exchange-decline": () => { passOffer(false); commit("Offer declined. You’re still in the waitlist."); },
-  "exchange-expire": () => { passOffer(true); commit("Offer expired."); },
-  "exchange-verify-account": () => delay("exchange-account", "Verifying the sample iAM Smart account…", () => {
-    const queue = queueDraft;
-    queueDraft = null;
-    getExchange().buyerVerified = true;
-    if (queue) placeInQueue(queue);
-    closeAndCommit(queue ? "Account verified. You joined the waitlist." : "Demo iAM Smart account verified.");
-  }, 1100),
+  "exchange-decline": () => respondToOffer("declined"),
+  "exchange-expire": () => respondToOffer("expired"),
+  "exchange-biometric": runBiometric,
   "exchange-publish": publishListing,
-  "exchange-buyer-sign": id => depositTrade(tradeById(id), "buyer"),
-  "exchange-seller-sign": id => depositTrade(tradeById(id), "seller"),
-  "exchange-deliver": id => deliverExchangeTickets(tradeById(id)),
+  "exchange-sign-buyer": id => signTransfer(tradeById(id), "buyer"),
+  "exchange-sign-seller": id => signTransfer(tradeById(id), "seller"),
   "exchange-check-in": id => finishExchangeCheckin(tradeById(id)),
+  "exchange-end-event": id => finishEvent(tradeById(id)),
   "exchange-withdraw-confirm": id => {
-    const trade = tradeById(id);
-    if (!trade) return;
-    cancelTrade(trade);
-    closeAndCommit("Exchange cancelled. Each held asset was returned.");
+    if (cancelTrade(tradeById(id))) closeAndCommit("Exchange cancelled. The held assets were returned.");
   },
   "exchange-hash-original": id => compareExchangeRecord(tradeById(id), false),
   "exchange-hash-edited": id => compareExchangeRecord(tradeById(id), true),
@@ -670,14 +773,10 @@ const exchangeForms = {
     const section = String(data.get("section"));
     const priority = String(data.get("priority"));
     if (![1,2,3,4].includes(quantity) || (section && !resaleSections.includes(section)) || !Object.hasOwn(offerPriorities,priority)) return;
+    if (activeTrade()) return;
     const preferences = {quantity, section, priority, grouped: quantity > 1 && data.has("grouped"), fulfilled: 0};
-    if (getExchange().buyerVerified) {
-      placeInQueue(preferences);
-      commit("You joined the waitlist.");
-    } else {
-      queueDraft = preferences;
-      openDialog("exchange-account");
-    }
+    placeInQueue(preferences);
+    commit("You joined the waitlist.");
   },
   "exchange-listing": beginListing,
   "exchange-accept": acceptExchangeOffer,
@@ -685,7 +784,7 @@ const exchangeForms = {
     const trade = tradeById(data.get("trade"));
     const kind = data.get("reason");
     if (!trade?.record || trade.dispute || !["issued","settled"].includes(trade.phase)) return;
-    if (kind !== "payment" && !(kind === "entry" && trade.phase === "issued")) return;
+    if (kind !== "payment" && !(kind === "entry" && trade.phase === "issued" && !trade.admittedAt)) return;
     trade.dispute = {kind, status: "review"};
     closeAndCommit("Dispute opened for sample review.");
   },
@@ -696,13 +795,14 @@ function handleExchangeChange(target) {
   if (target.name === "quantity" && target.form?.dataset.form === "exchange-queue") {
     document.querySelector("#seating-choice").hidden = target.value === "1";
   }
-  if (target.id === "exchange-proof") {
-    const proof = proofSamples[target.value];
+  if (target.id === "exchange-proof" || target.id === "exchange-file") {
+    const fileSelected = target.form.elements.file.files.length > 0;
+    const proof = proofSamples[fileSelected ? "valid" : target.form.elements.proof.value];
     document.querySelector("#seller-seat-preview").innerHTML = icon("ticket","sm") + " " + seatLabel(proof,proof.seats);
   }
   if (target.name === "seat" && target.form?.dataset.form === "exchange-accept") {
     const count = new FormData(target.form).getAll("seat").length;
-    document.querySelector("#offer-total").textContent = money(listingById(getExchange().offer.listing).price * count);
+    document.querySelector("#offer-total").textContent = money(listingById(activeTrade().listing).price * count);
     document.querySelector("#offer-error").replaceChildren();
   }
 }

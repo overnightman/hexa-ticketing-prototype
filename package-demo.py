@@ -9,9 +9,11 @@ scripts = [
     for filename in ("exchange.js", "app.js")
 ]
 photo = b64encode((root / "hero.webp").read_bytes()).decode("ascii")
+qr = b64encode((root / "assets" / "iam-demo-qr.png").read_bytes()).decode("ascii")
 styles = styles.replace("/* HERO_IMAGE */", f'url("data:image/webp;base64,{photo}"),')
+script = "\n".join(scripts).replace("/* IAM_DEMO_QR */", qr)
 html = template.replace("/* APP_STYLES */", styles).replace(
-    "/* APP_SCRIPT */", '"use strict";\n' + "\n".join(scripts)
+    "/* APP_SCRIPT */", '"use strict";\n' + script
 )
 dist = root / "dist"
 dist.mkdir(exist_ok=True)

@@ -89,3 +89,46 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
 .escrow-step b .icon { margin-left: 5px; }
 .seat-list { display: flex; flex-wrap: wrap; gap: 8px 16px; }
 .digest { display: block; overflow-wrap: anywhere; line-height: 1.5; }
+
+.login-view {
+  display: grid;
+  place-items: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 24px;
+}
+.login-panel { width: min(100%, 420px); padding: clamp(22px, 6vw, 36px); }
+.login-brand { display: flex; align-items: center; gap: 11px; margin-bottom: 26px; font-size: 21px; font-weight: 850; letter-spacing: .1em; }
+.login-panel h1 { font-size: clamp(2rem, 6vw, 2.65rem); }
+.login-panel p { font-size: 16px; margin: 10px 0 22px; }
+.login-panel .button { min-height: 44px; width: 100%; font-size: 15px; }
+.login-panel .login-note { margin: 14px 0 0; font-size: 13px; text-align: center; }
+.iam-qr { display: block; width: min(100%, 232px); height: auto; margin: 15px auto; border-radius: 8px; image-rendering: pixelated; }
+.camera-preview {
+  position: relative;
+  display: grid;
+  place-items: center;
+  gap: 7px;
+  overflow: hidden;
+  min-height: 140px;
+  margin: 12px 0;
+  padding: 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--sidebar);
+  color: var(--muted);
+}
+.face-frame { display: grid; place-items: center; width: 76px; height: 86px; border: 1px dashed var(--accent); border-radius: 38px; color: var(--accent-bright); }
+.face-frame .icon { width: 42px; height: 42px; }
+.camera-preview.scanning::after {
+  content: "";
+  position: absolute;
+  inset: 24% 17% auto;
+  height: 2px;
+  background: var(--accent);
+  box-shadow: 0 0 12px var(--accent);
+  animation: scan-face .9s ease-in-out infinite alternate;
+}
+@keyframes scan-face { to { top: 72%; } }
+.escrow-account { overflow-wrap: anywhere; color: var(--blue); }
+.wallet-value { display: block; margin: 8px 0; color: var(--green); }

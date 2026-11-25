@@ -9,6 +9,16 @@
 <style>/* APP_STYLES */</style>
 </head>
 <body>
+<main id="login-view" class="login-view" tabindex="-1">
+  <section class="panel login-panel" aria-labelledby="login-title">
+    <div class="login-brand"><span class="brand-mark" aria-hidden="true"></span>HEXA</div>
+    <h1 id="login-title">Log in to HEXA</h1>
+    <p>Sign in to the resale exchange.</p>
+    <button type="button" class="button" data-action="iam-login">Log in with iAM Smart</button>
+    <p class="small login-note">Classroom demo</p>
+  </section>
+</main>
+<div id="exchange-shell" hidden>
 <a class="skip" href="#content">Skip to content</a>
 <aside class="sidebar" id="sidebar">
   <button class="brand" data-nav="home" aria-label="HEXA home"><span class="brand-mark" aria-hidden="true"></span><span>HEXA<small>LIVE RESALE</small></span></button>
@@ -22,6 +32,7 @@
   </header>
   <main id="content" tabindex="-1"></main>
   <footer class="site-footer"><span>HEXA <b>·</b> Team Hexa, EMIA2020</span><span>Fictional event, accounts and payments</span></footer>
+</div>
 </div>
 <dialog id="dialog" aria-labelledby="dialog-title"></dialog>
 <div id="toast" class="toast" role="status" aria-live="polite"></div>
