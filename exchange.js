@@ -262,43 +262,40 @@ function explainDispute(trade) {
   return dispute.result;
 }
 
-const exchangeHeading = (title, description, action = "") => heading("", title, description, action);
+const exchangeViews = [["resale","Buy tickets"],["sell","Sell tickets"],["transactions","Transactions"]];
 
-function showPoster() {
-  const event = events.live;
-  return `<section class="show-ticket" aria-labelledby="show-title">
-    <div class="show-poster">
-      <div class="show-caption">
-        <p class="show-artist">${event.artist}</p>
-        <h1 id="show-title">${event.name}</h1>
-        <div class="show-meta"><time datetime="2027-04-24T20:00:00+08:00">24 Apr 2027 · 8:00 PM</time><span>AsiaWorld-Expo, Hong Kong</span></div>
-      </div>
-      <div class="bill-image" aria-hidden="true"></div>
-    </div>
-  </section>`;
+function exchangeHeading(title,description) {
+  return `${heading("Official resale",title,description)}
+    <div class="event-picker" role="group" aria-label="Official resale views">${exchangeViews.map(([route,label])=>
+      `<button type="button" class="chip" data-nav="${route}" aria-pressed="${page===route}">${label}</button>`
+    ).join("")}</div>`;
 }
 
 function exchangeBuyerPage() {
-  const {queue, buyerVerified} = getExchange();
+  const {queue,buyerVerified} = getExchange();
+  const event = events.live;
   const status = queue?.status || "start";
-  return `<div class="box-office">
-    ${showPoster()}
-    <section class="buy-desk" data-waitlist-state="${status}" aria-labelledby="buy-panel-title">
-      ${queue?.message ? notice(queue.message, status === "expired" ? "orange" : "", status === "filled" ? "check" : "info") : ""}
-      ${status === "offered" ? viewOffer() : showBuyerStatus(queue)}
-      <div class="buyer-protection">${icon(buyerVerified ? "shield" : "lock","sm")}
-        <span>${buyerVerified ? "Verified account. Your identity stays private." : "Buyer and seller identities stay private."}</span>
-      </div>
-    </section>
-  </div>`;
+  return `${exchangeHeading("Resale waitlist","Choose your seats and review a matched offer before you pay.")}
+    <div class="columns">
+      <section class="panel" aria-labelledby="buy-panel-title">
+        ${queue?.message ? notice(queue.message,status==="expired"?"orange":"",status==="filled"?"check":"info") : ""}
+        ${status==="offered" ? viewOffer() : showBuyerStatus(queue)}
+      </section>
+      <aside class="panel">
+        <h2>${event.name}</h2><p>${event.artist} · ${event.date} · ${event.venue}</p>
+        ${status!=="offered" ? `<div class="list-row row"><strong>Sample market price</strong><strong>${money(resaleMarketPrice)} per ticket</strong></div>` : ""}
+        <div class="list-row"><strong>Private offers</strong><small>Only you see your own queue position. Buyers and sellers see verification status instead of each other’s identity.</small></div>
+        ${buyerVerified ? `<div class="actions form-actions">${pill("Demo account verified","green","check")}</div>` : ""}
+      </aside>
+    </div>`;
 }
 
 function showBuyerStatus(queue) {
   if (queue?.status === "queued") {
     const outstanding = queue.quantity - queue.fulfilled;
-    return `<div class="wait-summary"><div><h2 id="buy-panel-title">Your waitlist place</h2>
+    return `<div class="row wrap"><div><h2 id="buy-panel-title">Your waitlist place</h2>
       <p>${quantityLabel(outstanding)} · ${queue.section || "Any section"}${queue.grouped ? " · Seats together" : ""}</p></div>
-      <strong class="queue-position" aria-label="Position ${queue.position}">#${queue.position}</strong></div>
+      <strong class="stat queue-position" aria-label="Position ${queue.position}">#${queue.position}</strong></div>
       <dl class="fact-list"><div><dt>First priority</dt><dd>${offerPriorities[queue.priority]}</dd></div>
       <div><dt>Tickets received</dt><dd>${queue.fulfilled} of ${queue.quantity}</dd></div></dl>
       <p class="panel-note">You’ll see an offer here when a released listing matches. Your place is visible only to you.</p>
@@ -322,30 +319,22 @@ const quantityLabel = count => `${count} ticket${count === 1 ? "" : "s"}`;
 const formatTime = value => new Intl.DateTimeFormat("en-HK", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Hong_Kong"
 }).format(value);
-const countdown = deadline => `<span class="timer" aria-label="Time remaining" role="timer" data-deadline="${deadline}">30:00</span>`;
-
-function radioChoices(name, label, options, selected, className = "") {
-  return `<fieldset class="choice-field ${className}"><legend>${label}</legend>
-    <div class="segments">${options.map(([value,text]) =>
-      `<label class="segment"><input type="radio" name="${name}" value="${value}"${chosen(String(value) === String(selected))}>
-      <span>${text}</span></label>`).join("")}</div></fieldset>`;
-}
+const countdown = deadline => `<span class="price timer" aria-label="Time remaining" role="timer" data-deadline="${deadline}">30:00</span>`;
 
 function buyerForm(prefs) {
   const quantity = prefs?.quantity || 2;
-  return `<div class="desk-heading"><h2 id="buy-panel-title">Resale waitlist</h2>
-    <p>Choose your seats and review a matched offer before paying.</p><div class="market-price"><small>Sample price per ticket</small><strong>${money(resaleMarketPrice)}</strong></div></div>
-    ${form("exchange-queue", `<div class="buyer-fields">
-      ${radioChoices("quantity", "Tickets", [1,2,3,4].map(count => [count,count]), quantity,"quantity-field")}
+  return `<h2 id="buy-panel-title">Ticket preferences</h2>
+    ${form("exchange-queue", `<div class="two resale-fields">
+      ${field("exchange-quantity","Tickets",`<select id="exchange-quantity" name="quantity">${[1,2,3,4].map(count => selectOption(count,quantityLabel(count),quantity)).join("")}</select>`)}
       ${field("exchange-section","Section",`<select id="exchange-section" name="section">${["",...resaleSections].map(area => selectOption(area,area || "Any section",prefs?.section || "")).join("")}</select>`)}
       </div>
-      ${radioChoices("priority","First priority",Object.entries(offerPriorities),prefs?.priority || "safety","priority-field")}
+      ${field("exchange-priority","First priority",`<select id="exchange-priority" name="priority">${Object.entries(offerPriorities).map(([value,label]) => selectOption(value,label,prefs?.priority || "safety")).join("")}</select>`,"Seller standing puts offers without account warnings first.")}
       <label class="choice seat-preference" id="seating-choice"${quantity === 1 ? " hidden" : ""}>
         <input type="checkbox" name="grouped"${chosen(prefs?.grouped ?? true)}>
-        <span>Seats must be together</span>
+        <span>Seats must be together<small>Leave this unchecked to receive tickets across multiple rounds.</small></span>
       </label>
-      <div class="buyer-submit">${submit(prefs?.status === "expired" ? "Rejoin waitlist" : "Join waitlist")}
-        ${getExchange().buyerVerified ? "" : '<small>Demo iAM Smart verification at the next step.</small>'}
+      <div class="actions form-actions">${submit(prefs?.status === "expired" ? "Rejoin waitlist" : "Join waitlist")}
+        <small class="small">${getExchange().buyerVerified ? "You can review or decline any offer." : "A sample iAM Smart check is required."}</small>
       </div>`)}`;
 }
 
@@ -360,11 +349,11 @@ function viewOffer() {
         ${offer.available.map(seat => `<label class="choice"><input type="checkbox" name="seat" value="${seat}"${chosen(offer.suggested.includes(seat))}> Seat ${seat}</label>`).join("")}
       </div></fieldset>`
     : `<strong>${seatLabel(listing, offer.suggested)}</strong>`;
-  return `<div class="row wrap spread-heading"><div><h2 id="buy-panel-title">Review your offer</h2>
+  return `<div class="row wrap"><div><h2 id="buy-panel-title">Review your offer</h2>
       <p>${listing.section} · Row ${listing.row}</p></div>
-      <div class="offer-clock"><small>Time to pay</small>${countdown(offer.deadline)}</div></div>
+      <div class="offer-clock"><small class="small">Time to pay</small>${countdown(offer.deadline)}</div></div>
     ${listing.warning ? notice(escape(listing.warning) + " · Identity verified","orange","flag") : '<p class="verified-text inline">'+icon("check","sm")+' Seller identity verified</p>'}
-    ${form("exchange-accept", `<div class="offer-seats">${seatControls}</div>
+    ${form("exchange-accept", `<div class="form-actions">${seatControls}</div>
       ${extra ? notice(`You asked for ${wanted}, but these ${offer.suggested.length} seats are sold as a group. You would pay ${money(total)} in total.`,"orange") : ""}
       <dl class="fact-list">
         <div><dt>Listing price per ticket</dt><dd>${money(listing.price)}</dd></div>
@@ -372,7 +361,7 @@ function viewOffer() {
         <div class="total"><dt>Total</dt><dd id="offer-total" aria-live="polite">${money(total)}</dd></div>
       </dl><div id="offer-error" aria-live="polite"></div>
       <div class="actions">${submit("Continue to payment")}${button("Decline offer","exchange-decline",{variant:"secondary"})}</div>
-      <div class="presentation-control">${button("Simulate expiry","exchange-expire",{variant:"text"})}</div>`)}
+      <div class="form-actions">${button("Simulate expiry","exchange-expire",{variant:"text"})}</div>`)}
     `;
 }
 
@@ -381,20 +370,20 @@ function exchangeSellerPage() {
   const active = ["queued","offered","checkout"].includes(exchange.queue?.status);
   const waitlistLength = (exchange.round ? 1 : 2) + Number(active);
   return `${exchangeHeading("List tickets for resale", events.live.name + " at AsiaWorld-Expo")}
-    <div class="exchange-layout">
-      <section class="exchange-paper"><h2>Booking and price</h2>
+    <div class="columns">
+      <section class="panel"><h2>Booking and price</h2>
       ${form("exchange-listing", `
         ${field("exchange-proof","Proof of purchase",`<select id="exchange-proof" name="proof">${Object.entries(proofSamples).map(([key, sample]) => selectOption(key,sample.label,"valid")).join("")}</select>`,"Choose a sample booking record for the issuer and duplicate checks.")}
         <p id="seller-seat-preview" class="inline seat-preview">${icon("ticket","sm")} ${seatLabel(proofSamples.valid,proofSamples.valid.seats)}</p>
         ${field("exchange-price","Price per ticket (HKD)",'<input id="exchange-price" name="price" type="number" min="1" max="5000" step="1" value="620" required>')}
         ${field("exchange-split","How to sell the seats",'<select id="exchange-split" name="split"><option value="split">Sell separately or together</option><option value="bundle">Sell as one group</option></select>')}
-        <div class="form-end">${submit("Verify and list tickets")}<small>Account and biometric checks are simulated.</small></div>
+        <div class="actions form-actions">${submit("Verify and list tickets")}<small class="small">Account and biometric checks are simulated.</small></div>
       `)}
       </section>
-      <aside class="exchange-aside"><section class="market-summary"><h2>Waitlist length</h2>
-      <div class="row"><strong class="queue-position" aria-live="polite">${waitlistLength}</strong><span>Buyers waiting for<br>${events.live.name}</span></div>
+      <aside class="stack"><section class="panel"><h2>Waitlist length</h2>
+      <div class="row list-row"><strong>Buyers waiting for ${events.live.name}</strong><span class="stat queue-position" aria-live="polite">${waitlistLength}</span></div>
       <p>Sellers see the total only.</p></section>
-      <section class="aside-panel"><h2>Your listings</h2>
+      <section class="panel"><h2>Your listings</h2>
         ${exchange.sellers.length ? exchange.sellers.map(listing => {
           const seats = availableSeats(listing);
           return `<div class="list-row"><strong>${listing.id} · ${seats.length ? quantityLabel(seats.length)+" available" : "All seats allocated"}</strong>
@@ -413,9 +402,9 @@ function transactionsPage() {
   const trade = selectedTrade();
   if (!trade) {
     return `${exchangeHeading("Transactions","Track payment, ticket delivery and venue admission.")}
-      <section class="exchange-paper empty">${icon("ticket","lg")}<h2>No transactions yet</h2>
+      <section class="panel empty">${icon("ticket","lg")}<h2>No transactions yet</h2>
         <p>Accept a waitlist offer to see the deposits and ticket delivery here.</p>
-        ${navButton("Open the waitlist","home")}</section>`;
+        ${navButton("Open the waitlist","resale")}</section>`;
   }
   const listing = listingById(trade.listing);
   const reviewPending = disputeUnderReview(trade);
@@ -426,13 +415,13 @@ function transactionsPage() {
   return `${exchangeHeading("Transactions","Seller payout follows verified venue entry.")}
     ${getExchange().trades.length > 1 ? `<div class="event-picker" role="group" aria-label="Transaction history">
       ${[...getExchange().trades].reverse().map(item=>`<button class="chip" data-nav="transactions" data-arg="${item.id}" aria-pressed="${item.id === trade.id}">${item.id}</button>`).join("")}</div>` : ""}
-    <div class="exchange-layout">
+    <div class="columns">
       <div class="stack">
-        <section class="exchange-paper" aria-labelledby="escrow-title">
+        <section class="panel" aria-labelledby="escrow-title">
           <div class="row wrap spread-heading"><div><h2 id="escrow-title">Escrow &amp; delivery</h2><p>${trade.id} · ${status}</p></div>
             ${trade.phase === "pending" && !trade.buyer ? `<div class="offer-clock"><small>Time to pay</small>${countdown(trade.deadline)}</div>` : ""}</div>
           ${escrowTimeline(trade)}
-          <div class="actions escrow-actions">
+          <div class="actions form-actions">
             ${trade.phase === "pending" && !trade.buyer ? button("Sign and deposit payment","open",{arg:`exchange-sign-buyer:${trade.id}`}) : ""}
             ${trade.phase === "pending" && !trade.seller ? button("Simulate seller deposit","open",{arg:`exchange-sign-seller:${trade.id}`,variant:trade.buyer ? "" : "secondary"}) : ""}
             ${trade.phase === "held" ? button("Release tickets to buyer","exchange-deliver",{arg:trade.id}) : ""}
@@ -440,23 +429,23 @@ function transactionsPage() {
             ${trade.order ? navButton("View my tickets","tickets",trade.order,"secondary") : ""}
             ${["pending","held"].includes(trade.phase) ? button("Simulate a withdrawal","open",{arg:`exchange-withdraw:${trade.id}`,variant:"text"}) : ""}
           </div>
-          ${["cancelled","refunded"].includes(trade.phase) ? navButton("Return to waitlist","home","","text") : ""}
+          ${["cancelled","refunded"].includes(trade.phase) ? navButton("Return to waitlist","resale","","text") : ""}
         </section>
-        ${canDispute || trade.dispute ? `<section class="exchange-paper"><h2>Disputes</h2>
+        ${canDispute || trade.dispute ? `<section class="panel"><h2>Disputes</h2>
           ${trade.dispute ? notice(escape(explainDispute(trade)),reviewPending ? "orange" : trade.phase === "refunded" ? "green" : "") : '<p>Use this demo to compare a venue denial with an unauthorized-payment claim.</p>'}
           <div class="actions">${canDispute ? button("Open a dispute","open",{arg:`exchange-dispute:${trade.id}`,variant:"secondary"}) : ""}
           ${reviewPending ? button("Review sample evidence","open",{arg:`exchange-review:${trade.id}`}) : ""}</div>
         </section>` : ""}
       </div>
-      <aside class="exchange-aside"><section class="order-receipt"><p class="receipt-label">Resale receipt</p><h2>${events.live.name}</h2>
+      <aside class="stack"><section class="panel"><span class="eyebrow">Resale receipt</span><h2>${events.live.name}</h2>
         <p>${seatLabel(listing, trade.seats)}</p>
         <dl class="fact-list"><div><dt>Quantity</dt><dd>${trade.seats.length}</dd></div>
           <div class="total"><dt>Order total</dt><dd>${money(trade.total)}</dd></div></dl></section>
-        ${trade.record || trade.hash ? `<section class="aside-panel" id="transaction-record"><h2>Transaction record</h2>
+        ${trade.record || trade.hash ? `<section class="panel" id="transaction-record"><h2>Transaction record</h2>
           ${trade.record ? `<p>The hash represents the blockchain entry for both signing records.</p>` :
             "<p>Sample signing details were cleared after the event. The hash is still available.</p>"}
-          ${trade.hash ? `<code class="digest" title="${trade.hash}">${trade.hash}</code>` : ""}
-          <div class="actions record-actions">
+          ${trade.hash ? `<code class="mono digest" title="${trade.hash}">${trade.hash}</code>` : ""}
+          <div class="actions form-actions">
             ${trade.record && trade.hash ? button("Check record integrity","open",{arg:`exchange-record:${trade.id}`,variant:"secondary"}) : ""}
             ${canPurge ? button("Simulate retention cleanup","open",{arg:`exchange-purge:${trade.id}`,variant:"text"}) : ""}
           </div></section>` : ""}
@@ -475,7 +464,7 @@ function escrowTimeline(trade) {
     ? "Ticket access revoked" : delivered ? "In My tickets" : trade.seller ? "Held by HEXA · seller signed" : "Awaiting seller signature";
   const entryState = cancelled ? trade.cancelledBy : refunded ? "Venue denied entry" : paid
     ? `Admission verified · ${formatTime(trade.awardAt)}` : "Payout after successful check-in";
-  return `<ol class="escrow-timeline">
+  return `<ol class="timeline">
     ${escrowStep("Payment", moneyState, trade.buyer && !cancelled && !refunded)}
     ${escrowStep("Tickets", seatState, trade.seller && !cancelled && !refunded)}
     ${escrowStep("Venue entry & payout", entryState, paid)}
@@ -483,8 +472,7 @@ function escrowTimeline(trade) {
 }
 
 const escrowStep = (label, description, complete) =>
-  `<li><span class="escrow-icon ${complete ? "complete" : ""}">${icon(complete ? "check" : "clock","sm")}</span>
-    <div><strong>${label}</strong><span>${description}</span></div></li>`;
+  `<li class="escrow-step"><b>${label}${complete ? icon("check","sm") : ""}</b><span>${description}</span></li>`;
 
 function exchangeDialog(view, id) {
   const trade = tradeById(id);
