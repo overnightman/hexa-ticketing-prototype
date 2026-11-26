@@ -131,6 +131,7 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
   transform: scaleX(-1);
 }
 #camera-status:empty { display: none; }
+#head-timer { color: var(--accent-bright); font-weight: 750; font-variant-numeric: tabular-nums; }
 .camera-preview[data-head-step]::before {
   content: "";
   position: absolute;
@@ -146,6 +147,8 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
 }
 .camera-preview[data-head-step="left"]::before { left: 36%; }
 .camera-preview[data-head-step="right"]::before { left: 64%; }
+.camera-preview[data-head-step="up"]::before { top: 36%; }
+.camera-preview[data-head-step="down"]::before { top: 64%; }
 .camera-preview.scanning::after {
   content: "";
   position: absolute;

@@ -44,7 +44,6 @@ const demoBuyersAhead = exchange => exchange.round ? 0 : initialWaitlistLength;
 let sellerDraft = null;
 let cameraRequest = 0;
 let stopHeadCheck = null;
-let headMovementConfirmed = false;
 
 function restoreExchange(saved) {
   if (!saved) return initialExchange();
@@ -624,14 +623,14 @@ function exchangeDialog(view, id) {
 }
 
 function biometricDialog(description) {
-  headMovementConfirmed = false;
   return ["Biometric check",`<p>${description}</p>
     <div class="camera-preview">
       <video class="camera-feed" autoplay muted playsinline hidden aria-label="Live camera preview"></video>
       <span class="face-frame" aria-hidden="true">${icon("user","lg")}</span>
     </div>
-    <p>The demo checks head movement on this device. Identity verification is simulated.</p>
+    <p>Follow four random head prompts, with three seconds for each. Frames are checked live on this device and discarded. Identity verification is simulated.</p>
     <p id="camera-status" class="small" role="status"></p>
+    <p id="head-timer" class="small" role="timer" hidden></p>
     <div class="actions">
       ${button("Open camera","exchange-camera")}
       <button type="button" class="button" data-action="exchange-biometric" hidden>Run demo check</button>
@@ -639,7 +638,7 @@ function biometricDialog(description) {
 }
 
 function biometricResult() {
-  return notice(headMovementConfirmed ? "Head movement detected. Demo check passed." : "Demo check passed.","green","check");
+  return notice("Head movement detected. Demo check passed.","green","check");
 }
 
 function stopBiometricCamera() {
@@ -648,6 +647,8 @@ function stopBiometricCamera() {
   cameraRequest++;
   const preview = dialog.querySelector(".camera-feed");
   preview?.parentElement.removeAttribute("data-head-step");
+  const timer = dialog.querySelector("#head-timer");
+  if (timer) timer.hidden = true;
   if (!preview?.srcObject) return;
   preview.srcObject.getTracks().forEach(track => track.stop());
   preview.srcObject = null;
@@ -669,9 +670,8 @@ async function openBiometricCamera() {
     start.hidden = false;
     start.disabled = false;
     start.textContent = "Try camera again";
-    finish.hidden = false;
+    finish.hidden = true;
     finish.disabled = false;
-    finish.textContent = "Continue with demo check";
     status.textContent = message;
     start.focus();
   };
@@ -703,7 +703,7 @@ async function openBiometricCamera() {
     finish.focus();
     for (const track of stream.getVideoTracks()) {
       track.addEventListener("ended",() => {
-        if (isCurrent()) showUnavailable("The camera switched off. Try again or continue with the demo check.");
+        if (isCurrent()) showUnavailable("The camera switched off. Open it to start a new sequence.");
       },{once:true});
     }
   } catch (error) {
@@ -713,7 +713,7 @@ async function openBiometricCamera() {
       NotFoundError:"No camera was found on this device.",
       NotReadableError:"The camera is unavailable. Close any app using it and try again."
     };
-    showUnavailable(messages[error.name] || "The camera could not start. Try again or continue with the demo check.");
+    showUnavailable(messages[error.name] || "The camera could not start. Try opening it again.");
   }
 }
 
@@ -726,25 +726,36 @@ function runBiometric() {
   const eligible = {listing:sellerDraft?.verified, seller:sellerCanTransfer(trade), buyer:buyerCanPay(trade)};
   if (!eligible[role]) return;
   const preview = dialog.querySelector(".camera-feed");
-  if (!preview.srcObject) {
-    finishBiometric(role,id,trade,false);
-    return;
-  }
-
   const frame = preview.parentElement;
   const status = dialog.querySelector("#camera-status");
+  const timer = dialog.querySelector("#head-timer");
+  if (!preview.srcObject?.getVideoTracks().some(track => track.readyState === "live")) {
+    const start = dialog.querySelector("[data-action=exchange-camera]");
+    stopBiometricCamera();
+    preview.hidden = true;
+    frame.classList.remove("live");
+    control.hidden = true;
+    start.disabled = false;
+    start.hidden = false;
+    status.textContent = "Open the camera to start a new sequence.";
+    start.focus();
+    return;
+  }
   control.disabled = true;
   control.textContent = "Checking head movement…";
-  const report = (direction,message) => {
+  const report = (direction,message,timing) => {
     frame.dataset.headStep = direction;
     if (status.textContent !== message) status.textContent = message;
+    timer.hidden = !timing;
+    if (timer.textContent !== timing) timer.textContent = timing;
   };
   const complete = (passed,message) => {
     stopHeadCheck = null;
     frame.removeAttribute("data-head-step");
+    timer.hidden = true;
     if (passed) {
       status.textContent = "Head movement detected.";
-      finishBiometric(role,id,trade,true);
+      finishBiometric(role,id,trade);
     } else {
       status.textContent = message;
       control.textContent = "Retry head movement";
@@ -758,8 +769,7 @@ function runBiometric() {
   }
 }
 
-function finishBiometric(role,id,trade,movementConfirmed) {
-  headMovementConfirmed = movementConfirmed;
+function finishBiometric(role,id,trade) {
   dialog.querySelector(".camera-preview")?.classList.add("scanning");
   delay("exchange-biometric","Completing the simulated biometric check…",() => {
     if (role === "listing") {
