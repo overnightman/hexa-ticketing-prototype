@@ -61,13 +61,15 @@ const sessionKey = "hexa-demo-iam-session";
 let toastTimer, dialogView = "", dialogParam = "", dialogAlert = "", dialogAnchor;
 let workGeneration = 0;
 let modalBusy = false;
+let savedStateSnapshot;
 const pending = new Set();
 const initialState = () => ({exchange:initialExchange(), watermark:null, serial:"", feedback:[]});
 
 function loadState() {
   const fresh = initialState();
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
+    savedStateSnapshot = localStorage.getItem(storageKey);
+    const saved = JSON.parse(savedStateSnapshot);
     if (!saved) return fresh;
     const exchange = restoreExchange(saved.exchange);
     const watermark = typeof saved.watermark === "string" ? saved.watermark : saved.watermark?.kind;
@@ -207,8 +209,18 @@ function render() {
 }
 
 function save() {
-  try { localStorage.setItem(storageKey, JSON.stringify(state)); }
+  try {
+    const snapshot = JSON.stringify(state);
+    localStorage.setItem(storageKey,snapshot);
+    savedStateSnapshot = snapshot;
+  }
   catch { /* The demo remains usable when browser storage is disabled. */ }
+}
+
+function savedStateIsCurrent() {
+  // Automatic writes must not replace newer progress saved by another tab.
+  try { return localStorage.getItem(storageKey) === savedStateSnapshot; }
+  catch { return true; }
 }
 
 function readSession() {

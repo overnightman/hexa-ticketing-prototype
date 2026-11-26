@@ -601,7 +601,9 @@ const offerPriorities = {
   location: "Closest to stage"
 };
 const resaleMarketPrice = 720;
-const paymentWindow = 30 * 60 * 1000;
+const matchingInterval = 20 * 1000;
+const legacyPaymentWindow = 30 * 60 * 1000;
+const paymentWindow = 12 * 60 * 60 * 1000;
 const escrowAccount = "Platform@fake_account";
 const initialWaitlistLength = 12;
 const activeTradePhases = ["seller", "offered", "pending"];
@@ -621,7 +623,8 @@ const demoListings = [
   {id: "R-208", section: "Lower bowl", row: "G", seats: [14, 15], price: 670, split: true, release: 3}
 ];
 const initialExchange = () => ({
-  sellers: [], queue: null, requests: 0, round: 0, movedOn: {}, trades: []
+  sellers: [], queue: null, requests: 0, round: 0, nextRoundAt: Date.now() + matchingInterval,
+  buyersAhead: initialWaitlistLength, movedOn: {}, trades: []
 });
 const getExchange = () => state.exchange;
 const listings = () => [...demoListings, ...getExchange().sellers];
@@ -635,8 +638,7 @@ const activeTrade = () => {
 };
 const sellerCanTransfer = trade => trade && !trade.seller && ["seller","pending"].includes(trade.phase);
 const buyerCanPay = trade => trade?.phase === "pending" && trade.seller && !trade.buyer;
-const paymentExpired = trade => trade.seller && !trade.buyer && trade.deadline && Date.now() >= trade.deadline;
-const demoBuyersAhead = exchange => exchange.round ? 0 : initialWaitlistLength;
+const paymentExpired = (trade, now=Date.now()) => trade.seller && !trade.buyer && trade.deadline && now >= trade.deadline;
 let sellerDraft = null;
 let cameraRequest = 0;
 let stopHeadCheck = null;
@@ -644,9 +646,15 @@ let stopHeadCheck = null;
 function restoreExchange(saved) {
   if (!saved) return initialExchange();
   const {sellers=[], queue=null, requests=0, round=0, movedOn={}, trades=[]} = saved;
-  const exchange = {sellers,queue,requests,round,movedOn,trades};
+  const nextRoundAt = Number.isFinite(saved.nextRoundAt) ? saved.nextRoundAt : Date.now() + matchingInterval;
+  const buyersAhead = saved.buyersAhead ?? (round ? 0 : initialWaitlistLength);
+  const exchange = {sellers,queue,requests,round,nextRoundAt,buyersAhead,movedOn,trades};
   for (const trade of trades) {
-    if (trade.phase === "held" && trade.buyer && trade.seller) issueTickets(trade,queue);
+    if (trade.phase === "held" && trade.buyer && trade.seller) issueTickets(trade,exchange);
+    if (["offered","pending"].includes(trade.phase) && trade.seller && !trade.buyer && Number.isFinite(trade.deadline)) {
+      trade.offeredAt = trade.offeredAt ?? (trade.deadline - legacyPaymentWindow);
+      trade.deadline = trade.offeredAt + paymentWindow;
+    }
   }
   const oldOffer = saved.offer;
   if (oldOffer && queue?.status === "offered") {
@@ -720,10 +728,21 @@ function compareMatches(a, b, priority) {
   return safety || cost || location;
 }
 
+function matchingRoundsDue(exchange, now) {
+  return Math.max(0,Math.floor((now - exchange.nextRoundAt) / matchingInterval) + 1);
+}
+
+function advanceMatchingClock(exchange, now, simulate=false) {
+  const rounds = Math.max(simulate ? 1 : 0,matchingRoundsDue(exchange,now));
+  exchange.round += rounds;
+  exchange.nextRoundAt = simulate ? now + matchingInterval : exchange.nextRoundAt + rounds * matchingInterval;
+}
+
 function placeInQueue(preferences) {
   const exchange = getExchange();
+  advanceMatchingClock(exchange,Date.now());
   exchange.requests = (exchange.requests || 0) + 1;
-  exchange.queue = {...preferences, id: exchange.requests, status: "queued", position: demoBuyersAhead(exchange) + 1, message: ""};
+  exchange.queue = {...preferences, id: exchange.requests, status: "queued", position: exchange.buyersAhead + 1, message: ""};
 }
 
 function addMatchedTrade(exchange, listing, available, seats) {
@@ -737,11 +756,12 @@ function addMatchedTrade(exchange, listing, available, seats) {
   exchange.queue.message = "";
 }
 
-function releaseListings() {
+function releaseListings(now=Date.now(),simulate=true) {
   const exchange = getExchange();
   const queue = exchange.queue;
-  if (queue?.status !== "queued") return;
-  exchange.round += 1;
+  if (queue?.status !== "queued" || (!simulate && now < exchange.nextRoundAt)) return;
+  advanceMatchingClock(exchange,now,simulate);
+  exchange.buyersAhead = 0;
   queue.position = 1;
   const best = listings().map(listing => matchListing(listing, queue, exchange.round)).filter(Boolean)
     .sort((a, b) => compareMatches(a, b, queue.priority))[0];
@@ -749,11 +769,22 @@ function releaseListings() {
     queue.message = queue.grouped
       ? "No matching adjacent seats in this round. You’re still in the queue."
       : "No listing matched in this round. You’re still in the queue.";
-    commit();
+    refreshMatchingViews();
     return;
   }
   addMatchedTrade(exchange,best.listing,best.available,best.seats);
-  commit("Match found. The seller needs to transfer the tickets.");
+  refreshMatchingViews("Match found. The seller needs to transfer the tickets.");
+}
+
+function refreshMatchingViews(message) {
+  if (page === "resale" || page === "transactions") {
+    commit(message);
+    return;
+  }
+  save();
+  const sellerSidebar = document.querySelector("#seller-sidebar");
+  if (sellerSidebar) sellerSidebar.innerHTML = renderSellerSidebar();
+  if (message) notify(message);
 }
 
 function acceptSeats(trade, seats) {
@@ -787,22 +818,35 @@ function cancelTrade(trade, outcome="withdrawn") {
   if (queue?.id === trade.request) {
     queue.status = outcome === "expired" ? "expired" : "queued";
     queue.message = message;
+    if (queue.status === "queued") advanceMatchingClock(exchange,Date.now());
   }
   return true;
 }
 
 function updateExchangeClock() {
   if (!signedIn) return;
+  const exchange = getExchange();
   const trade = activeTrade();
   const now = Date.now();
-  if (trade && paymentExpired(trade) && !modalBusy) {
+  if (trade && paymentExpired(trade,now) && !modalBusy && savedStateIsCurrent()) {
     cancelTrade(trade,"expired");
     if (dialog.open && dialogParam === trade.id) closeDialog();
     commit("Payment window expired.");
   }
+  if (exchange.queue?.status === "queued" && now >= exchange.nextRoundAt && !dialog.open && savedStateIsCurrent()) {
+    releaseListings(now,false);
+  }
   document.querySelectorAll("[data-deadline]").forEach(timer => {
-    const seconds = Math.max(0, Math.ceil((Number(timer.dataset.deadline) - now) / 1000));
-    timer.textContent = `${String(Math.floor(seconds / 60)).padStart(2,"0")}:${String(seconds % 60).padStart(2,"0")}`;
+    timer.textContent = paymentCountdownValue(Number(timer.dataset.deadline),now);
+  });
+  document.querySelectorAll("[data-round-countdown]").forEach(timer => {
+    timer.textContent = roundCountdownValue(timer.dataset.roundCountdown,now);
+  });
+  document.querySelectorAll("[data-listing-release-at]").forEach(label => {
+    if (now < Number(label.dataset.listingReleaseAt)) return;
+    label.textContent = label.dataset.releasedLabel;
+    delete label.dataset.listingReleaseAt;
+    delete label.dataset.releasedLabel;
   });
 }
 
@@ -820,7 +864,8 @@ function signTransfer(trade, role) {
     if (trade.buyer && trade.seller) {
       completePayment(trade);
     } else {
-      trade.deadline = Date.now() + paymentWindow;
+      trade.offeredAt = Date.now();
+      trade.deadline = trade.offeredAt + paymentWindow;
       if (trade.phase === "seller") {
         trade.phase = "offered";
         getExchange().queue.status = "offered";
@@ -840,7 +885,7 @@ async function completePayment(trade) {
   };
   trade.hash = await hashExchangeRecord(trade.record);
   if (generation !== workGeneration) return;
-  issueTickets(trade,getExchange().queue);
+  issueTickets(trade,getExchange());
   closeAndCommit("Payment secured in escrow. Your tickets are in My tickets.");
 }
 
@@ -854,7 +899,8 @@ async function hashExchangeRecord(record) {
   }
 }
 
-function issueTickets(trade, queue) {
+function issueTickets(trade, exchange) {
+  const {queue} = exchange;
   trade.phase = "issued";
   trade.order = `HX-RS-${trade.id.slice(3)}`;
   if (queue?.id === trade.request && queue.status === "checkout") {
@@ -863,6 +909,7 @@ function issueTickets(trade, queue) {
     queue.message = queue.status === "queued"
       ? "Tickets delivered. You’re still queued for the rest of your request."
       : "Your request is filled.";
+    if (queue.status === "queued") advanceMatchingClock(exchange,Date.now());
   }
 }
 
@@ -933,7 +980,7 @@ function showBuyerStatus(queue, trade) {
       <strong class="stat queue-position" aria-label="Position ${queue.position}">#${queue.position}</strong></div>
       <dl class="fact-list"><div><dt>First priority</dt><dd>${offerPriorities[queue.priority]}</dd></div>
       <div><dt>Tickets received</dt><dd>${queue.fulfilled} of ${queue.quantity}</dd></div></dl>
-      <p class="panel-note">The demo matching round moves through the simulated queue. Your position is visible only to you.</p>
+      <p class="panel-note">Next automatic matching round in ${roundCountdown("buyer")}. Your position is visible only to you.</p>
       <div class="actions">${button("Run a matching round","exchange-match")}${button("Leave waitlist","exchange-leave",{variant:"text"})}</div>`;
   }
   if (queue?.status === "seller" && trade) {
@@ -958,7 +1005,23 @@ const quantityLabel = count => `${count} ticket${count === 1 ? "" : "s"}`;
 const formatTime = value => new Intl.DateTimeFormat("en-HK", {
   dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Hong_Kong"
 }).format(value);
-const countdown = deadline => `<span class="price timer" aria-label="Time remaining" role="timer" data-deadline="${deadline}">30:00</span>`;
+const secondsUntil = (deadline, now) => Math.max(0,Math.ceil((deadline - now) / 1000));
+
+function paymentCountdownValue(deadline, now=Date.now()) {
+  const seconds = secondsUntil(deadline,now);
+  const parts = [Math.floor(seconds / 3600),Math.floor(seconds / 60) % 60,seconds % 60];
+  return parts.map(value => String(value).padStart(2,"0")).join(":");
+}
+
+const countdown = deadline => `<span class="price timer" aria-label="Time remaining" role="timer" data-deadline="${deadline}">${paymentCountdownValue(deadline)}</span>`;
+
+function roundCountdownValue(view, now=Date.now()) {
+  const exchange = getExchange();
+  const rounds = view === "seller" ? matchingRoundsDue(exchange,now) : 0;
+  return `${secondsUntil(exchange.nextRoundAt + rounds * matchingInterval,now)}s`;
+}
+
+const roundCountdown = view => `<strong class="timer" role="timer" aria-label="${view === "seller" ? "Next listing release" : "Next automatic matching round"}" data-round-countdown="${view}">${roundCountdownValue(view)}</strong>`;
 
 function buyerForm(prefs) {
   const quantity = prefs?.quantity || 2;
@@ -1005,11 +1068,6 @@ function viewOffer(trade) {
 }
 
 function exchangeSellerPage() {
-  const exchange = getExchange();
-  const active = ["queued","seller","offered","checkout"].includes(exchange.queue?.status);
-  const waitlistLength = demoBuyersAhead(exchange) + Number(active);
-  const trade = activeTrade();
-  const paid = exchange.trades.filter(trade => trade.phase === "settled").reduce((total,trade) => total + trade.total,0);
   const {selected,options,listed} = listingProofs();
   const booking = options[selected];
   return `${exchangeHeading("List tickets for resale", `${resaleEvent.name} · ${resaleEvent.venue}`)}
@@ -1025,21 +1083,36 @@ function exchangeSellerPage() {
         <div class="actions form-actions">${submit("Check proof with issuer")}<small class="small">The issuer check is simulated.</small></div>
       `)}
       </section>
-      <aside class="stack"><section class="panel"><h2>Waitlist length</h2>
+      <aside class="stack" id="seller-sidebar">${renderSellerSidebar()}</aside>
+    </div>`;
+}
+
+function renderSellerSidebar() {
+  const exchange = getExchange();
+  const active = ["queued","seller","offered","checkout"].includes(exchange.queue?.status);
+  const waitlistLength = exchange.buyersAhead + Number(active);
+  const trade = activeTrade();
+  const paid = exchange.trades.filter(trade => trade.phase === "settled").reduce((total,trade) => total + trade.total,0);
+  return `<section class="panel"><h2>Waitlist length</h2>
       <div class="row list-row"><strong>Buyers waiting for ${resaleEvent.name}</strong><span class="stat queue-position" aria-live="polite">${waitlistLength}</span></div>
       <p>Sellers see the simulated total only.</p></section>
       ${trade ? `<section class="panel"><h2>Seller offer</h2><p>A listing matched the buyer’s request.</p>${navButton("Open seller offer","transactions",trade.id,"secondary")}</section>` : ""}
       ${paid ? `<section class="panel"><h2>Seller payout balance</h2><span class="price wallet-value">${money(paid)}</span><p>Released after the event.</p></section>` : ""}
       <section class="panel"><h2>Your listings</h2>
+        <p>Next listing release in ${roundCountdown("seller")}.</p>
         ${exchange.sellers.length ? exchange.sellers.map(listing => {
           const seats = availableSeats(listing);
           const reference = listing.reference ?? proofSamples[listing.proof]?.reference;
-          return `<div class="list-row"><strong>${listing.id} · ${seats.length ? quantityLabel(seats.length)+" available" : "All seats allocated"}</strong>
+          const releaseAt = exchange.nextRoundAt + (listing.release - exchange.round - 1) * matchingInterval;
+          const releasedLabel = `${listing.id} · ${seats.length ? quantityLabel(seats.length)+" available" : "All seats allocated"}`;
+          const availability = releaseAt > Date.now()
+            ? `<strong data-listing-release-at="${releaseAt}" data-released-label="${escape(releasedLabel)}">${listing.id} · Releases next round</strong>`
+            : `<strong>${escape(releasedLabel)}</strong>`;
+          return `<div class="list-row">${availability}
             <p>${seatLabel(listing, listing.seats)}<br>${money(listing.price)} each · ${listing.split ? "Can split" : "Group only"}</p>
             ${reference ? `<small>${escape(reference)}</small>` : ""}</div>`;
-        }).join("") : '<p>Your verified listings appear here when they enter the matching pool.</p>'}
-      </section></aside>
-    </div>`;
+        }).join("") : '<p>Your verified listings appear here after publishing.</p>'}
+      </section>`;
 }
 
 const dealStatus = {
@@ -1406,11 +1479,12 @@ function publishListing() {
   const exchange = getExchange();
   const {proof,price,split} = sellerDraft;
   const {reference,section,row,seats} = sellerDraft.booking;
+  const release = exchange.round + matchingRoundsDue(exchange,Date.now()) + 1;
   exchange.sellers.push({
-    id: `R-${301 + exchange.sellers.length}`, proof, reference, section, row, seats, price, split, release: exchange.round + 1
+    id: `R-${301 + exchange.sellers.length}`, proof, reference, section, row, seats, price, split, release
   });
   sellerDraft = null;
-  closeAndCommit("Listing verified and added to the matching pool.");
+  closeAndCommit("Listing verified. It releases in the next round.");
 }
 
 function chooseFreshProof() {
@@ -1462,6 +1536,7 @@ function evaluateDispute(trade, evidence) {
         if (queue.status === "filled") {
           queue.status = "queued";
           queue.message = "You’re back in the queue for replacement seats.";
+          advanceMatchingClock(getExchange(),Date.now());
         }
       }
       result = "The venue confirmed the ticket was rejected. The buyer was refunded and ticket access was revoked.";
@@ -1503,7 +1578,7 @@ function respondToOffer(outcome) {
 }
 
 const exchangeActions = {
-  "exchange-match": releaseListings,
+  "exchange-match": () => releaseListings(),
   "exchange-leave": () => {
     if (activeTrade()) return;
     getExchange().queue = null;
@@ -1638,13 +1713,15 @@ const sessionKey = "hexa-demo-iam-session";
 let toastTimer, dialogView = "", dialogParam = "", dialogAlert = "", dialogAnchor;
 let workGeneration = 0;
 let modalBusy = false;
+let savedStateSnapshot;
 const pending = new Set();
 const initialState = () => ({exchange:initialExchange(), watermark:null, serial:"", feedback:[]});
 
 function loadState() {
   const fresh = initialState();
   try {
-    const saved = JSON.parse(localStorage.getItem(storageKey));
+    savedStateSnapshot = localStorage.getItem(storageKey);
+    const saved = JSON.parse(savedStateSnapshot);
     if (!saved) return fresh;
     const exchange = restoreExchange(saved.exchange);
     const watermark = typeof saved.watermark === "string" ? saved.watermark : saved.watermark?.kind;
@@ -1784,8 +1861,18 @@ function render() {
 }
 
 function save() {
-  try { localStorage.setItem(storageKey, JSON.stringify(state)); }
+  try {
+    const snapshot = JSON.stringify(state);
+    localStorage.setItem(storageKey,snapshot);
+    savedStateSnapshot = snapshot;
+  }
   catch { /* The demo remains usable when browser storage is disabled. */ }
+}
+
+function savedStateIsCurrent() {
+  // Automatic writes must not replace newer progress saved by another tab.
+  try { return localStorage.getItem(storageKey) === savedStateSnapshot; }
+  catch { return true; }
 }
 
 function readSession() {
