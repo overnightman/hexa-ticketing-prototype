@@ -34,7 +34,7 @@ const getExchange = () => state.exchange;
 const listings = () => [...demoListings, ...getExchange().sellers];
 const listingById = id => listings().find(listing => listing.id === id);
 const tradeById = id => getExchange().trades.find(trade => trade.id === id);
-const selectedTrade = () => tradeById(section) || getExchange().trades.at(-1);
+const selectedTrade = () => tradeById(section) || activeTrade() || getExchange().trades.at(-1);
 const disputeUnderReview = trade => ["review","referred"].includes(trade?.dispute?.status);
 const activeTrade = () => {
   const {queue,trades} = getExchange();
@@ -188,6 +188,8 @@ function refreshMatchingViews(message) {
   save();
   const sellerSidebar = document.querySelector("#seller-sidebar");
   if (sellerSidebar) sellerSidebar.innerHTML = renderSellerSidebar();
+  const sellerNext = document.querySelector("#seller-next");
+  if (sellerNext) sellerNext.innerHTML = renderSellerNext();
   if (message) notify(message);
 }
 
@@ -199,6 +201,7 @@ function acceptSeats(trade, seats) {
   delete trade.available;
   exchange.queue.status = "checkout";
   navigate("transactions", trade.id);
+  openDialog(`exchange-buyer-payment:${trade.id}`);
 }
 
 const cancellation = {
@@ -275,6 +278,7 @@ function signTransfer(trade, role) {
         getExchange().queue.status = "offered";
       }
       closeAndCommit("Ticket transfer signed. The buyer’s offer is ready.");
+      window.scrollTo(0,0);
     }
   },900);
 }
@@ -290,7 +294,8 @@ async function completePayment(trade) {
   trade.hash = await hashExchangeRecord(trade.record);
   if (generation !== workGeneration) return;
   issueTickets(trade,getExchange());
-  closeAndCommit("Payment secured in escrow. Your tickets are in My tickets.");
+  navigate("tickets",trade.order);
+  notify("Payment secured in escrow. Your tickets are ready.");
 }
 
 async function hashExchangeRecord(record) {
@@ -322,7 +327,6 @@ function finishExchangeCheckin(trade) {
   delay("exchange-entry", "Checking the sample ticket with the venue…", () => {
     trade.admittedAt = Date.now();
     closeAndCommit("Venue entry verified. Payout stays in escrow until the event ends.");
-    navigate("transactions", trade.id);
   }, 1200);
 }
 
@@ -349,29 +353,19 @@ function explainDispute(trade) {
   return dispute.result;
 }
 
-const exchangeViews = [["resale","Resale waitlist"],["sell","Sell tickets"],["transactions","Transactions"]];
-
-function exchangeHeading(title,description) {
-  return `${heading("Resale exchange",title,description)}
-    <div class="event-picker" role="group" aria-label="Resale exchange views">${exchangeViews.map(([route,label])=>
-      `<button type="button" class="chip" data-nav="${route}" aria-pressed="${page===route}">${label}</button>`
-    ).join("")}</div>`;
-}
-
 function exchangeBuyerPage() {
   const {queue} = getExchange();
   const trade = activeTrade();
   const status = queue?.status || "start";
-  return `${exchangeHeading("Resale waitlist","Set your seat preferences and review a private offer when a listing matches.")}
-    <div class="columns">
+  return `<div class="columns">
       <section class="panel" aria-labelledby="buy-panel-title">
         ${queue?.message ? notice(queue.message,status==="expired"?"orange":"",status==="filled"?"check":"info") : ""}
-        ${trade?.phase === "offered" ? viewOffer(trade) : showBuyerStatus(queue,trade)}
+        ${showBuyerStatus(queue,trade)}
       </section>
       <aside class="panel">
-        <h2>${resaleEvent.name}</h2><p>${resaleEvent.artist} · ${resaleEvent.date} · ${resaleEvent.venue}</p>
-        ${status!=="offered" ? `<div class="list-row row"><strong>Sample market price</strong><strong>${money(resaleMarketPrice)} per ticket</strong></div>` : ""}
-        <div class="list-row"><strong>Private offers</strong><small>Only you see your own queue position. Buyers and sellers see verification status instead of each other’s identity.</small></div>
+        <h2>About the waitlist</h2>
+        <div class="list-row row"><strong>Sample market price</strong><strong>${money(resaleMarketPrice)} per ticket</strong></div>
+        <div class="list-row"><strong>Private offers</strong><small>Only you see your position. You’ll see the seller’s verification status when an offer is ready.</small></div>
       </aside>
     </div>`;
 }
@@ -390,15 +384,19 @@ function showBuyerStatus(queue, trade) {
   if (queue?.status === "seller" && trade) {
     return `<h2 id="buy-panel-title">Waiting for the seller</h2>
       <p class="panel-note">HEXA found a match. The buyer’s offer opens after the seller transfers and signs for the tickets.</p>
-      ${navButton("Open seller offer","transactions",trade.id,"secondary")}`;
+      ${navButton("Open seller offer","transactions",trade.id,"","")}`;
   }
-  if (queue?.status === "checkout") {
-    return `<h2 id="buy-panel-title">Your offer is in checkout</h2><p class="panel-note">Review your payment to HEXA on the transaction page.</p>
-      ${navButton("Open transaction","transactions",trade?.id || "")}`;
+  if (queue?.status === "offered" && trade) {
+    return `<h2 id="buy-panel-title">Your offer is ready</h2><p class="panel-note">The seller transferred the tickets to HEXA. Review the seats and price before paying.</p>
+      ${navButton("Review buyer offer","transactions",trade.id,"","")}`;
+  }
+  if (queue?.status === "checkout" && trade) {
+    return `<h2 id="buy-panel-title">Your offer is in checkout</h2><p class="panel-note">Complete the buyer’s payment to claim the held tickets.</p>
+      ${navButton("Resume payment","transactions",trade.id,"","")}`;
   }
   if (queue?.status === "filled") {
     return `<h2 id="buy-panel-title">Your tickets are ready</h2><p class="panel-note">You received ${queue.fulfilled} of ${queue.quantity} requested tickets. HEXA holds the seller’s payout until the event ends.</p>
-      <div class="actions">${navButton("View my tickets","tickets")}${button("Request more tickets","exchange-leave",{variant:"secondary"})}</div>`;
+      <div class="actions">${navButton("View tickets &amp; payout","tickets","","","")}${button("Request more tickets","exchange-leave",{variant:"secondary"})}</div>`;
   }
   return buyerForm(queue);
 }
@@ -474,9 +472,9 @@ function viewOffer(trade) {
 function exchangeSellerPage() {
   const {selected,options,listed} = listingProofs();
   const booking = options[selected];
-  return `${exchangeHeading("List tickets for resale", `${resaleEvent.name} · ${resaleEvent.venue}`)}
+  return `<div id="seller-next">${renderSellerNext()}</div>
     <div class="columns">
-      <section class="panel"><h2>Booking and price</h2>
+      <section class="panel"><h2>List tickets for resale</h2>
       ${form("exchange-listing", `
         ${field("exchange-proof","Sample proof of purchase",`<select id="exchange-proof" name="proof">${Object.entries(options).map(([key,sample]) =>
           selectOption(key,`${sample.reference} · ${listed.has(key) ? "Already listed" : sample.description}`,selected)).join("")}</select>`,"The demo selects an unused booking each time you publish a listing.")}
@@ -491,17 +489,35 @@ function exchangeSellerPage() {
     </div>`;
 }
 
+function renderSellerNext() {
+  const exchange = getExchange();
+  const trade = activeTrade();
+  const listing = exchange.sellers.at(-1);
+  let title, description, action;
+  if (trade) {
+    title = sellerCanTransfer(trade) ? "A buyer matched" : "The buyer can continue";
+    description = sellerCanTransfer(trade) ? "Transfer your matched tickets to HEXA to open the buyer’s offer." : "The seller’s tickets are held in escrow.";
+    action = navButton(sellerCanTransfer(trade) ? "Open seller offer" : "Open buyer offer","transactions",trade.id,"","");
+  } else if (exchange.queue?.status === "queued") {
+    title = "The waitlist is active";
+    description = "The next matching round runs automatically.";
+    action = navButton("View waitlist","resale","","","");
+  } else if (listing) {
+    title = `Listing ${escape(listing.id)} published`;
+    description = `${seatLabel(listing,listing.seats)} · ${money(listing.price)} each`;
+    action = exchange.queue?.status === "filled" ? button("Start another request","exchange-new-request") :
+      navButton("Set buyer preferences","resale","","","");
+  } else return "";
+  return `<section class="next-action"><div><h2>${title}</h2><p>${description}</p></div>${action}</section>`;
+}
+
 function renderSellerSidebar() {
   const exchange = getExchange();
   const active = ["queued","seller","offered","checkout"].includes(exchange.queue?.status);
   const waitlistLength = exchange.buyersAhead + Number(active);
-  const trade = activeTrade();
-  const paid = exchange.trades.filter(trade => trade.phase === "settled").reduce((total,trade) => total + trade.total,0);
   return `<section class="panel"><h2>Waitlist length</h2>
       <div class="row list-row"><strong>Buyers waiting for ${resaleEvent.name}</strong><span class="stat queue-position" aria-live="polite">${waitlistLength}</span></div>
       <p>Sellers see the simulated total only.</p></section>
-      ${trade ? `<section class="panel"><h2>Seller offer</h2><p>A listing matched the buyer’s request.</p>${navButton("Open seller offer","transactions",trade.id,"secondary")}</section>` : ""}
-      ${paid ? `<section class="panel"><h2>Seller payout balance</h2><span class="price wallet-value">${money(paid)}</span><p>Released after the event.</p></section>` : ""}
       <section class="panel"><h2>Your listings</h2>
         <p>Next listing release in ${roundCountdown("seller")}.</p>
         ${exchange.sellers.length ? exchange.sellers.map(listing => {
@@ -524,73 +540,99 @@ const dealStatus = {
   settled: "Seller paid", cancelled: "Cancelled", refunded: "Buyer refunded"
 };
 
+function tradeHistory(trades, selected, route) {
+  if (trades.length < 2) return "";
+  const key = route === "tickets" ? "order" : "id";
+  const label = route === "tickets" ? "Ticket history" : "Transaction history";
+  return `<div class="event-picker" role="group" aria-label="${label}">
+    ${[...trades].reverse().map(item => `<button type="button" class="chip" data-nav="${route}" data-arg="${item[key]}" aria-pressed="${item.id === selected.id}">${item[key]}</button>`).join("")}</div>`;
+}
+
 function transactionsPage() {
   const trade = selectedTrade();
   if (!trade) {
-    return `${exchangeHeading("Transactions","Track payment, ticket delivery and venue admission.")}
-      <section class="panel empty">${icon("ticket","lg")}<h2>No transactions yet</h2>
-        <p>Run a matching round from the resale waitlist to start a seller offer.</p>
-        ${navButton("Open the waitlist","resale")}</section>`;
+    return `<section class="panel empty">${icon("ticket","lg")}<h2>No offers yet</h2>
+      <p>Join the waitlist. The seller’s transfer appears here when a listing matches.</p>
+      ${navButton("Open the waitlist","resale","","","")}</section>`;
   }
-  const listing = listingById(trade.listing);
-  const reviewPending = disputeUnderReview(trade);
+  const history = tradeHistory(getExchange().trades,trade,"transactions");
+  if (trade.order) {
+    return `${history}<section class="panel empty">${icon("ticket","lg")}<h2>${dealStatus[trade.phase]}</h2>
+      <p>Open the ticket, seller payout, and transaction details together.</p>
+      ${navButton("View tickets &amp; payout","tickets",trade.order,"","")}</section>`;
+  }
+  if (trade.phase === "offered" && trade === activeTrade()) {
+    return `${history}<div class="columns">
+      <section class="panel" aria-labelledby="buy-panel-title">${viewOffer(trade)}</section>
+      <aside class="panel"><h2>Escrow</h2><p class="mono">${trade.id}</p>
+        ${escrowTimeline(trade)}
+        <div class="actions form-actions">${button("Simulate a withdrawal","open",{arg:`exchange-withdraw:${trade.id}`,variant:"text"})}</div>
+      </aside></div>`;
+  }
+
   const canTransfer = sellerCanTransfer(trade);
   const canPay = buyerCanPay(trade);
-  const status = reviewPending ? "In dispute review" : canTransfer ? "Awaiting seller transfer" : dealStatus[trade.phase];
-  const canDispute = !trade.dispute && trade.record && ["issued","settled"].includes(trade.phase);
-  const canPurge = trade.record && trade.hash && !reviewPending && ["settled","cancelled","refunded"].includes(trade.phase);
-  const canCheckin = trade.phase === "issued" && !trade.admittedAt && !reviewPending;
-  const sellerOffer = canTransfer || trade.phase === "offered";
-  const title = sellerOffer ? "Offer made (seller)" : canPay ? "Offer received (buyer)" : "Escrow &amp; delivery";
-  return `${exchangeHeading("Transactions","The seller transfers first. The buyer pays HEXA, and seller payout follows the event.")}
-    ${getExchange().trades.length > 1 ? `<div class="event-picker" role="group" aria-label="Transaction history">
-      ${[...getExchange().trades].reverse().map(item=>`<button class="chip" data-nav="transactions" data-arg="${item.id}" aria-pressed="${item.id === trade.id}">${item.id}</button>`).join("")}</div>` : ""}
+  const status = canTransfer ? "Awaiting seller transfer" : dealStatus[trade.phase];
+  const title = canTransfer ? "Offer made (seller)" : canPay ? "Pay for your tickets" : "Offer details";
+  const listing = listingById(trade.listing);
+  return `${history}
     <div class="columns">
-      <div class="stack">
-        <section class="panel" aria-labelledby="escrow-title">
+      <section class="panel" aria-labelledby="escrow-title">
           <div class="row wrap spread-heading"><div><h2 id="escrow-title">${title}</h2><p>${trade.id} · ${status}</p></div>
-            ${canPay || trade.phase === "offered" ? `<div class="offer-clock"><small>Time to pay</small>${countdown(trade.deadline)}</div>` : ""}</div>
+            ${canPay ? `<div class="offer-clock"><small>Time to pay</small>${countdown(trade.deadline)}</div>` : ""}</div>
           ${canTransfer ? `<p>Transfer ${quantityLabel((trade.available ?? trade.seats).length)} to <code class="escrow-account">${escrowAccount}</code>, then complete the biometric check and sign with iAM Smart.</p>` : ""}
           ${canPay ? `<p>Send ${money(trade.total)} to <code class="escrow-account">${escrowAccount}</code> to receive your tickets after signing.</p>` : ""}
           ${escrowTimeline(trade)}
           <div class="actions form-actions">
             ${canTransfer ? button("Transfer tickets to HEXA","open",{arg:`exchange-seller-transfer:${trade.id}`}) : ""}
-            ${trade.phase === "offered" ? navButton("Open buyer offer","resale") : ""}
             ${canPay ? button("Pay to HEXA escrow","open",{arg:`exchange-buyer-payment:${trade.id}`}) : ""}
-            ${canCheckin ? button("Simulate venue check-in","open",{arg:`exchange-entry:${trade.id}`}) : ""}
-            ${trade.order ? navButton("View my tickets","tickets",trade.order,"secondary") : ""}
+            ${trade.phase === "cancelled" ? navButton("Return to waitlist","resale","","","") : ""}
             ${activeTradePhases.includes(trade.phase) ? button("Simulate a withdrawal","open",{arg:`exchange-withdraw:${trade.id}`,variant:"text"}) : ""}
           </div>
-          ${["cancelled","refunded"].includes(trade.phase) ? navButton("Return to waitlist","resale","","text") : ""}
-        </section>
-        ${canDispute || trade.dispute ? `<section class="panel"><h2>Disputes</h2>
-          ${trade.dispute ? notice(escape(explainDispute(trade)),reviewPending ? "orange" : trade.phase === "refunded" ? "green" : "") : '<p>Use this demo to compare a venue denial with an unauthorized-payment claim.</p>'}
-          <div class="actions">${canDispute ? button("Open a dispute","open",{arg:`exchange-dispute:${trade.id}`,variant:"secondary"}) : ""}
-          ${reviewPending ? button("Review sample evidence","open",{arg:`exchange-review:${trade.id}`}) : ""}</div>
-        </section>` : ""}
-      </div>
-      <aside class="stack"><section class="panel"><span class="eyebrow">Resale receipt</span><h2>${resaleEvent.name}</h2>
+      </section>
+      <aside class="stack"><section class="panel"><h2>Seats and total</h2>
         <p>${seatLabel(listing, trade.seats)}</p>
         <dl class="fact-list"><div><dt>Quantity</dt><dd>${trade.seats.length}</dd></div>
           <div class="total"><dt>Order total</dt><dd>${money(trade.total)}</dd></div></dl></section>
-        ${trade.phase === "issued" || trade.phase === "settled" ? payoutPanel(trade,reviewPending) : ""}
-        ${trade.record || trade.hash ? `<section class="panel" id="transaction-record"><h2>Transaction record</h2>
-          ${trade.record ? `<p>The hash represents the blockchain entry for both signing records.</p>` :
-            "<p>Sample signing details were cleared after the event. The hash is still available.</p>"}
-          ${trade.hash ? `<code class="mono digest" title="${trade.hash}">${trade.hash}</code>` : ""}
-          <div class="actions form-actions">
-            ${trade.record && trade.hash ? button("Check record integrity","open",{arg:`exchange-record:${trade.id}`,variant:"secondary"}) : ""}
-            ${canPurge ? button("Simulate retention cleanup","open",{arg:`exchange-purge:${trade.id}`,variant:"text"}) : ""}
-          </div></section>` : ""}
+        ${transactionRecordPanel(trade)}
       </aside>
     </div>`;
 }
 
-function payoutPanel(trade, reviewPending) {
+function disputePanel(trade) {
+  const reviewPending = disputeUnderReview(trade);
+  const canDispute = !trade.dispute && trade.record && ["issued","settled"].includes(trade.phase);
+  if (!canDispute && !trade.dispute) return "";
+  return `<section class="panel"><h2>Disputes</h2>
+    ${trade.dispute ? notice(escape(explainDispute(trade)),reviewPending ? "orange" : trade.phase === "refunded" ? "green" : "") :
+      '<p>Report a ticket rejected at the venue or a payment you didn’t authorize.</p>'}
+    <div class="actions">${canDispute ? button("Open a dispute","open",{arg:`exchange-dispute:${trade.id}`,variant:"secondary"}) : ""}
+      ${reviewPending ? button("Review sample evidence","open",{arg:`exchange-review:${trade.id}`}) : ""}</div></section>`;
+}
+
+function transactionRecordPanel(trade) {
+  if (!trade.record && !trade.hash) return "";
+  const canPurge = trade.record && trade.hash && !disputeUnderReview(trade) && ["settled","cancelled","refunded"].includes(trade.phase);
+  return `<section class="panel" id="transaction-record"><h2>Transaction record</h2>
+    <p>${trade.record ? "HEXA keeps the sample signing record and its SHA-256 hash in this browser." :
+      "Sample signing details were cleared. The hash is still available."}</p>
+    ${trade.hash ? `<code class="mono digest" title="${trade.hash}">${trade.hash}</code>` : ""}
+    <div class="actions form-actions">
+      ${trade.record && trade.hash ? button("Check record integrity","open",{arg:`exchange-record:${trade.id}`,variant:"secondary"}) : ""}
+      ${canPurge ? button("Simulate retention cleanup","open",{arg:`exchange-purge:${trade.id}`,variant:"text"}) : ""}
+    </div></section>`;
+}
+
+function payoutPanel(trade) {
+  const reviewPending = disputeUnderReview(trade);
+  const payouts = getExchange().trades.filter(item => item.phase === "settled");
+  const totalPaid = payouts.reduce((sum,item) => sum + item.total,0);
   return `<section class="panel"><h2>Seller payout</h2>
-    ${trade.phase === "settled" ? `<span class="price wallet-value">${money(trade.total)}</span><p>Released to the seller after the event.</p>` :
+    ${trade.phase === "settled" ? `<span class="price wallet-value">${money(trade.total)}</span><p>Released to the seller after the event.</p>
+      ${payouts.length > 1 ? `<div class="list-row"><strong>Total paid across sales</strong><p>${money(totalPaid)}</p></div>` : ""}` :
+      trade.phase === "refunded" ? "<p>The buyer received a refund.</p>" :
       `<p>${reviewPending ? "Held while HEXA reviews the dispute." : "Held by HEXA until the event ends."}</p>
-      ${reviewPending ? "" : button("Simulate event ending","open",{arg:`exchange-event:${trade.id}`,variant:"secondary"})}`}
+      ${reviewPending ? "" : button("Simulate event ending","open",{arg:`exchange-event:${trade.id}`})}`}
     </section>`;
 }
 
@@ -602,7 +644,7 @@ function escrowTimeline(trade) {
   const moneyState = cancelled ? (trade.buyer ? "Returned to buyer" : "No payment deposited") : refunded
     ? "Refunded to buyer" : paid ? "Released to seller" : trade.buyer ? "Held by HEXA · buyer signed" : "Awaiting buyer signature";
   const seatState = cancelled ? (trade.seller ? "Returned to seller" : "No tickets deposited") : refunded
-    ? "Ticket access revoked" : delivered ? "In My tickets" : trade.seller ? "Held by HEXA · seller signed" : "Awaiting signed seller transfer";
+    ? "Ticket access revoked" : delivered ? "In Tickets &amp; payout" : trade.seller ? "Held by HEXA · seller signed" : "Awaiting signed seller transfer";
   const entryState = cancelled ? trade.cancelledBy : refunded ? "Venue denied entry" : paid
     ? `Event complete · ${formatTime(trade.awardAt)}` : trade.admittedAt ? "Admission verified · awaiting event end" : "Payout after the event";
   return `<ol class="timeline">
@@ -889,6 +931,8 @@ function publishListing() {
   });
   sellerDraft = null;
   closeAndCommit("Listing verified. It releases in the next round.");
+  window.scrollTo(0,0);
+  document.querySelector("#seller-next button")?.focus({preventScroll:true});
 }
 
 function chooseFreshProof() {
@@ -978,7 +1022,10 @@ function respondToOffer(outcome) {
   const trade = activeTrade();
   if (trade?.phase !== "offered") return;
   if (paymentExpired(trade)) outcome = "expired";
-  if (cancelTrade(trade,outcome)) commit(outcome === "expired" ? "Offer expired." : "Offer declined. You’re still in the waitlist.");
+  if (cancelTrade(trade,outcome)) {
+    navigate("resale");
+    notify(outcome === "expired" ? "Offer expired." : "Offer declined. You’re still in the waitlist.");
+  }
 }
 
 const exchangeActions = {
@@ -987,6 +1034,11 @@ const exchangeActions = {
     if (activeTrade()) return;
     getExchange().queue = null;
     commit();
+  },
+  "exchange-new-request": () => {
+    if (activeTrade()) return;
+    getExchange().queue = null;
+    navigate("resale");
   },
   "exchange-decline": () => respondToOffer("declined"),
   "exchange-expire": () => respondToOffer("expired"),

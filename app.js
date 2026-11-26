@@ -23,24 +23,19 @@ function icon(name, size="") {
 }
 
 const resaleEvent = {name:"Afterglow Live", artist:"Luna Vale", date:"Sat 24 Apr · 8:00 PM", venue:"AsiaWorld-Expo, Hong Kong"};
+const exchangeStages = [
+  {route:"sell",label:"Sell tickets",role:"Seller"},
+  {route:"resale",label:"Resale waitlist",role:"Buyer"},
+  {route:"transactions",label:"Offer & payment",role:"Seller to buyer"},
+  {route:"tickets",label:"Tickets & payout",role:"After payment"}
+];
 const navigation = [
-  ["Exchange", [
-    ["home","Explore resale","compass"], ["resale","Resale waitlist","clock"], ["sell","Sell tickets","repeat"],
-    ["transactions","Transactions","wallet"], ["tickets","My tickets","ticket"]
-  ]],
-  ["Workspace", [
+  ["Workspace", [["home","Exchange","compass"]]],
+  ["Tools", [
     ["verify","Verify a ticket","shield"], ["account","My account","user"], ["guide","Demo guide","guide"]
   ]]
 ];
 const pages = navigation.flatMap(([, links]) => links);
-const journeys = [
-  {route:"resale", symbol:"clock", audience:"For buyers", tone:"orange", title:"Resale waitlist",
-    description:"Set your seat preferences and review a private offer when a listing matches.", label:"Open waitlist", cover:"#48312d", color:"#ffac88"},
-  {route:"sell", symbol:"shield", audience:"For sellers", tone:"blue", title:"Verified listings",
-    description:"Set your price, attach a ticket or proof, and complete the demo checks.", label:"Open seller tools", cover:"#303153", color:"#a7baff"},
-  {route:"transactions", symbol:"wallet", audience:"For both sides", tone:"green", title:"Escrow and disputes",
-    description:"Follow the seller’s ticket transfer, the buyer’s payment and the payout after the event.", label:"Open transactions", cover:"#23443f", color:"#8ae1bb"}
-];
 const feedbackTasks = ["Buyer waitlist","Seller listing","Escrow and disputes","Ticket verification","Other"];
 const demoSerial = "HX-RS-DEMO";
 const watermarkResults = {
@@ -88,7 +83,7 @@ function loadState() {
 
 let state = loadState();
 let signedIn = readSession();
-let page = "home";
+let page = "sell";
 let section = "";
 const escape = (value="") => String(value).replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 const money = amount => `HK$${Number(amount).toLocaleString("en-HK")}`;
@@ -103,28 +98,34 @@ const navButton = (label, route, arg="", variant="", symbol="arrow") =>
   `<button type="button" class="button ${variant}" data-nav="${route}" data-arg="${escape(arg)}">${label}${symbol ? icon(symbol,"sm") : ""}</button>`;
 const heading = (eyebrow,title,body="",action="") =>
   `<div class="page-head"><div>${eyebrow ? `<span class="eyebrow">${eyebrow}</span>` : ""}<h1>${title}</h1>${body ? `<p>${body}</p>` : ""}</div>${action}</div>`;
-const sectionHead = (title,body="",action="") =>
-  `<div class="section-head"><div><h2>${title}</h2>${body ? `<p>${body}</p>` : ""}</div>${action}</div>`;
 const form = (name, body) => `<form data-form="${name}">${body}</form>`;
 const field = (id,label,control,hint="") => `<div class="field"><label for="${id}">${label}</label>${control}${hint ? `<small>${hint}</small>` : ""}</div>`;
 const chosen = condition => condition ? " checked" : "";
 
-function home() {
+function exchangeWorkspace(stageContent) {
   const {name,artist,date,venue} = resaleEvent;
-  return `<section class="hero" aria-labelledby="hero-title"><div class="hero-content"><span class="eyebrow">Featured concert · ${artist}</span>
-    <h1 id="hero-title">${name}</h1><p>Join the resale waitlist for a private offer from a verified seller, or list tickets you already hold.</p>
+  return `<header class="hero"><div class="hero-content">
+    <span class="eyebrow">Concert resale · ${artist}</span><h1>${name}</h1>
     <div class="hero-meta"><span>${icon("calendar","sm")} ${date}</span><span>${icon("pin","sm")} ${venue}</span></div>
-    <div class="actions">${navButton("Join resale waitlist","resale")}${navButton("Sell tickets","sell","","secondary","")}</div>
-  </div></section>
-  <section class="section">${sectionHead("Resale exchange","",navButton("Demo guide","guide","","text"))}
-    <div class="event-grid">${journeys.map(({route,symbol,audience,tone,title,description,label,cover,color}) => `
-      <article class="event-card"><div class="event-cover" style="--cover:${cover};--tone:${color}">${icon(symbol)}</div>
-        <div class="event-body">${pill(audience,tone)}<h3>${title}</h3><p>${description}</p>${navButton(label,route,"","text")}</div></article>`).join("")}</div>
-  </section>
-  <section class="section">${sectionHead("Ticket tools")}
-    <div class="tiles">${[["verify","shield","Check a ticket"],["tickets","ticket","View my tickets"],["account","user","Verify your account"]].map(([target,symbol,label]) =>
-      `<button type="button" class="tile" data-nav="${target}">${icon(symbol)}${label}${icon("chevron","sm")}</button>`).join("")}</div>
-  </section>`;
+  </div></header>
+  <nav class="exchange-stages" aria-label="Exchange steps">
+    <ol>${exchangeStages.map(({route,label,role},index) => `<li>
+      <button type="button" class="stage-link" data-nav="${route}" aria-label="${escape(label)}" aria-describedby="stage-role-${route}"${route === page ? ' aria-current="step"' : ""}>
+        <span class="stage-number" aria-hidden="true">${index+1}</span>
+        <span><strong>${escape(label)}</strong><small id="stage-role-${route}">${role}</small></span>
+      </button></li>`).join("")}</ol>
+  </nav>
+  <div class="exchange-stage">${stageContent}</div>`;
+}
+
+function resumeExchange() {
+  const {queue,sellers,trades} = getExchange();
+  const trade = activeTrade();
+  if (trade) return ["transactions",trade.id];
+  if (["queued","expired"].includes(queue?.status)) return ["resale",""];
+  const ticket = trades.findLast(item => item.order);
+  if (ticket) return ["tickets",ticket.order];
+  return [sellers.length ? "resale" : "sell",""];
 }
 
 function verifyPage() {
@@ -134,7 +135,8 @@ function verifyPage() {
   const match = trade || state.serial === demoSerial;
   const revoked = trade?.phase === "refunded";
   const status = revoked ? "Revoked after refund" : (trade?.admittedAt || trade?.phase === "settled") ? "Checked in" : "Verified resale ticket";
-  return `${heading("Ticket protection","Verify a ticket","Check a sample watermark or look up the status of a resale ticket.")}
+  return `${heading("Ticket protection","Verify a ticket","Check a sample watermark or look up a resale ticket.",
+    navButton("Back to exchange","home","","secondary",""))}
     <div class="two">
     <section class="panel"><h2>Watermark check</h2><p>Try a genuine, altered or duplicate resale ticket sample.</p>
     <div class="chips">${[["valid","Genuine sample"],["invalid","Altered sample"],["duplicate","Duplicate sample"]].map(([id,label]) =>
@@ -144,7 +146,7 @@ function verifyPage() {
       "File checks are simulated. Use the sample buttons to compare possible outcomes.")}<div class="form-actions">${submit("Check file","scan")}</div>`)}</details>
     <div class="sample-result" aria-live="polite">${checking ? notice('<span class="inline"><i class="spinner"></i> Checking sample watermark…</span>') :
       result ? notice(`<b>${result[0]}</b> · ${result[2]}`,result[1],result[1]==="green" ? "check" : "flag") : ""}</div></section>
-    <section class="panel"><h2>Resale ticket record</h2><p>Use the serial from My tickets or try the sample.</p>
+    <section class="panel"><h2>Resale ticket record</h2><p>Use the serial from Tickets &amp; payout or try the sample.</p>
     ${form("ticket-lookup",`<div class="input-row">${field("serial","Ticket serial",`<input id="serial" name="serial" placeholder="${demoSerial}" value="${escape(state.serial)}" required autocomplete="off" maxlength="40">`)}${submit("Look up","")}</div>`)}
     <div class="actions form-actions">${button("Use sample serial","fill-serial",{variant:"text"})}</div>
     <div aria-live="polite">${state.serial ? (match
@@ -153,10 +155,19 @@ function verifyPage() {
 }
 
 function ticketsPage() {
-  const tickets = getExchange().trades.filter(trade => trade.order).reverse();
-  return `${heading("Ticket wallet","My tickets","Open a resale ticket to check in at the venue or review its transaction.")}
-    ${tickets.length ? `<div class="two">${tickets.map(ticketCard).join("")}</div>` :
-    `<section class="panel empty">${icon("ticket","lg")}<h2>No tickets yet</h2><p>Your resale tickets appear here as soon as your signed demo payment reaches HEXA.</p>${navButton("Open the resale waitlist","resale")}</section>`}`;
+  const tickets = getExchange().trades.filter(trade => trade.order);
+  const trade = tickets.find(item => item.order === section) || tickets.at(-1);
+  if (!trade) {
+    return `<section class="panel empty">${icon("ticket","lg")}<h2>No tickets yet</h2>
+      <p>Your ticket appears here when the buyer signs the escrow payment.</p>
+      ${navButton("Resume exchange","home","","","")}</section>`;
+  }
+  return `${tradeHistory(tickets,trade,"tickets")}
+    <div class="two delivery-grid">${ticketCard(trade)}${payoutPanel(trade)}</div>
+    <div class="two delivery-details">
+      <div class="stack"><section class="panel"><h2>Escrow history</h2><p class="mono">${trade.id}</p>${escrowTimeline(trade)}</section>
+      ${disputePanel(trade)}</div>${transactionRecordPanel(trade)}
+    </div>`;
 }
 
 function ticketCard(trade) {
@@ -164,16 +175,16 @@ function ticketCard(trade) {
   const status = refunded ? "Refunded" : (trade.admittedAt || trade.phase === "settled") ? "Checked in" : "Watermarked";
   const canCheckIn = trade.phase === "issued" && !trade.admittedAt && !disputeUnderReview(trade);
   return `<article class="panel ticket" id="${trade.order}"><div class="ticket-head">
-    <div><span class="eyebrow">Waitlist resale</span><h2>${resaleEvent.name}</h2></div>${pill(status,refunded ? "orange" : "green","ticket")}</div>
+    <div><h2>${trade.seats.length === 1 ? "Your ticket" : "Your tickets"}</h2></div>${pill(status,refunded ? "orange" : "green","ticket")}</div>
     <p>${seatLabel(listingById(trade.listing),trade.seats)}</p>
     <p>${quantityLabel(trade.seats.length)} · ${money(trade.total)} total</p>
     <div class="ticket-body"><div class="row wrap"><span class="mono">${trade.order}</span><span class="small">${refunded ? "Ticket access revoked" : "Bound to verified account"}</span></div>
-    <div class="actions form-actions">${canCheckIn ? button("Simulate venue check-in","open",{arg:`exchange-entry:${trade.id}`,variant:"secondary",symbol:"scan"}) : ""}
-    ${navButton("View transaction","transactions",trade.id,"text")}</div></div></article>`;
+    ${canCheckIn ? `<div class="actions form-actions">${button("Simulate venue check-in","open",{arg:`exchange-entry:${trade.id}`,variant:"secondary",symbol:"scan"})}</div>` : ""}</div></article>`;
 }
 
 function accountPage() {
-  return `${heading("Exchange identity","My account","You’re signed in to the resale exchange with a sample iAM Smart identity.")}
+  return `${heading("Exchange identity","My account","You’re signed in with a sample iAM Smart identity.",
+    navButton("Back to exchange","home","","secondary",""))}
     <div class="two"><section class="panel">
       <div class="row wrap"><h2>Alex Chan</h2>${pill("iAM Smart verified","green","check")}</div>
       <p>Sample account reference HX-0284.</p>
@@ -182,8 +193,8 @@ function accountPage() {
 }
 
 function guidePage() {
-  return `${heading("Team HEXA · EMIA2020","Demo guide","List a ticket, join the waitlist as a buyer, then complete the seller’s transfer and the buyer’s payment. Finish by simulating the event ending.")}
-  <div class="three">${journeys.map(({symbol,title,description,label,route}) => `<section class="panel route-card">${icon(symbol,"lg")}<h3>${title}</h3><p>${description}</p>${navButton(label,route,"","text")}</section>`).join("")}</div>
+  return `${heading("Team HEXA · EMIA2020","Demo guide","Start with the seller, then follow the four steps in the exchange.",
+    navButton("Resume exchange","home","","secondary",""))}
   <section class="section two"><section class="panel"><h2>Record testing feedback</h2><p>Ask a tester to complete one path. Record where they hesitated and what you would change.</p>
   ${form("feedback",`${field("task","Scenario",`<select id="task" name="task">${feedbackTasks.map(task => `<option>${task}</option>`).join("")}</select>`)}
   ${field("observation","What happened?",'<textarea id="observation" name="observation" required maxlength="300" placeholder="Where did the tester hesitate?"></textarea>')}
@@ -194,7 +205,7 @@ function guidePage() {
 }
 
 const renderers = {
-  home, resale:exchangeBuyerPage, sell:exchangeSellerPage, transactions:transactionsPage,
+  resale:exchangeBuyerPage, sell:exchangeSellerPage, transactions:transactionsPage,
   verify:verifyPage, tickets:ticketsPage, account:accountPage, guide:guidePage
 };
 
@@ -202,10 +213,13 @@ function render() {
   if (!signedIn) return;
   loginView.hidden = true;
   exchangeShell.hidden = false;
+  const stage = exchangeStages.find(item => item.route === page);
+  const activeNav = stage ? "home" : page;
   document.querySelector("#nav").innerHTML = navigation.map(([label, links]) => `<div class="nav-label">${label}</div>${links.map(([key,text,symbol]) =>
-    `<button type="button" class="nav-button" data-nav="${key}"${page===key ? ' aria-current="page"' : ""}>${icon(symbol)}${text}</button>`).join("")}`).join("");
-  document.querySelector("#crumb").textContent = pages.find(([route]) => route === page)[1];
-  content.innerHTML = renderers[page]();
+    `<button type="button" class="nav-button" data-nav="${key}"${activeNav===key ? ' aria-current="page"' : ""}>${icon(symbol)}${text}</button>`).join("")}`).join("");
+  document.querySelector("#crumb").textContent = stage?.label ?? pages.find(([route]) => route === page)[1];
+  const stageContent = renderers[page]();
+  content.innerHTML = stage ? exchangeWorkspace(stageContent) : stageContent;
 }
 
 function save() {
@@ -286,7 +300,8 @@ function commit(message="") {
 function navigate(route, arg="", writeHash=true, focus=true) {
   if (!signedIn || modalBusy) return;
   if (dialog.open) closeDialog();
-  page = Object.hasOwn(renderers, route) ? route : "home";
+  if (!Object.hasOwn(renderers,route)) [route,arg] = resumeExchange();
+  page = route;
   const knownSection = (page === "transactions" && tradeById(arg)) ||
     (page === "tickets" && getExchange().trades.some(trade => trade.order === arg));
   section = knownSection ? arg : "";
@@ -301,7 +316,6 @@ function navigate(route, arg="", writeHash=true, focus=true) {
   render();
   window.scrollTo(0,0);
   if (focus) content.focus({preventScroll:true});
-  if (page === "tickets" && section) document.getElementById(section)?.scrollIntoView({block:"nearest"});
 }
 
 function routeFromHash(focus=false) {
