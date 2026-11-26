@@ -43,6 +43,8 @@ const paymentExpired = trade => trade.seller && !trade.buyer && trade.deadline &
 const demoBuyersAhead = exchange => exchange.round ? 0 : initialWaitlistLength;
 let sellerDraft = null;
 let cameraRequest = 0;
+let stopHeadCheck = null;
+let headMovementConfirmed = false;
 
 function restoreExchange(saved) {
   if (!saved) return initialExchange();
@@ -552,7 +554,7 @@ function exchangeDialog(view, id) {
     case "exchange-listing-biometric":
       return biometricDialog("The sample issuer API verified the booking.");
     case "exchange-listing-ready":
-      return ["Publish verified listing", `${notice("Biometric check passed.","green","check")}
+      return ["Publish verified listing", `${biometricResult()}
         <p>Add the verified tickets to the waitlist’s matching pool.</p>
         ${button("Publish listing","exchange-publish")}`];
     case "exchange-seller-transfer":
@@ -571,12 +573,12 @@ function exchangeDialog(view, id) {
       return biometricDialog("Verify the buyer’s biometric check before signing the payment.");
     case "exchange-seller-sign":
       if (!sellerCanTransfer(trade)) break;
-      return ["Sign the ticket transfer",`${notice("Biometric check passed.","green","check")}
+      return ["Sign the ticket transfer",`${biometricResult()}
         <p>Your demo signature confirms the ticket transfer to HEXA.</p>
         ${button("Sign with iAM Smart","exchange-sign-seller",{arg:id})}`];
     case "exchange-buyer-sign":
       if (!buyerCanPay(trade)) break;
-      return ["Sign the escrow payment",`${notice("Biometric check passed.","green","check")}
+      return ["Sign the escrow payment",`${biometricResult()}
         <p>Your demo signature confirms payment to HEXA and releases the held tickets to you.</p>
         ${button("Sign with iAM Smart","exchange-sign-buyer",{arg:id})}`];
     case "exchange-entry":
@@ -622,12 +624,13 @@ function exchangeDialog(view, id) {
 }
 
 function biometricDialog(description) {
+  headMovementConfirmed = false;
   return ["Biometric check",`<p>${description}</p>
     <div class="camera-preview">
       <video class="camera-feed" autoplay muted playsinline hidden aria-label="Live camera preview"></video>
       <span class="face-frame" aria-hidden="true">${icon("user","lg")}</span>
     </div>
-    <p>Live video stays on this device. Identity verification is simulated.</p>
+    <p>The demo checks head movement on this device. Identity verification is simulated.</p>
     <p id="camera-status" class="small" role="status"></p>
     <div class="actions">
       ${button("Open camera","exchange-camera")}
@@ -635,9 +638,16 @@ function biometricDialog(description) {
     </div>`];
 }
 
+function biometricResult() {
+  return notice(headMovementConfirmed ? "Head movement detected. Demo check passed." : "Demo check passed.","green","check");
+}
+
 function stopBiometricCamera() {
+  stopHeadCheck?.();
+  stopHeadCheck = null;
   cameraRequest++;
   const preview = dialog.querySelector(".camera-feed");
+  preview?.parentElement.removeAttribute("data-head-step");
   if (!preview?.srcObject) return;
   preview.srcObject.getTracks().forEach(track => track.stop());
   preview.srcObject = null;
@@ -660,6 +670,7 @@ async function openBiometricCamera() {
     start.disabled = false;
     start.textContent = "Try camera again";
     finish.hidden = false;
+    finish.disabled = false;
     finish.textContent = "Continue with demo check";
     status.textContent = message;
     start.focus();
@@ -714,6 +725,41 @@ function runBiometric() {
   const trade = tradeById(id);
   const eligible = {listing:sellerDraft?.verified, seller:sellerCanTransfer(trade), buyer:buyerCanPay(trade)};
   if (!eligible[role]) return;
+  const preview = dialog.querySelector(".camera-feed");
+  if (!preview.srcObject) {
+    finishBiometric(role,id,trade,false);
+    return;
+  }
+
+  const frame = preview.parentElement;
+  const status = dialog.querySelector("#camera-status");
+  control.disabled = true;
+  control.textContent = "Checking head movement…";
+  const report = (direction,message) => {
+    frame.dataset.headStep = direction;
+    if (status.textContent !== message) status.textContent = message;
+  };
+  const complete = (passed,message) => {
+    stopHeadCheck = null;
+    frame.removeAttribute("data-head-step");
+    if (passed) {
+      status.textContent = "Head movement detected.";
+      finishBiometric(role,id,trade,true);
+    } else {
+      status.textContent = message;
+      control.textContent = "Retry head movement";
+      control.disabled = false;
+    }
+  };
+  try {
+    stopHeadCheck = watchHeadMovement(preview,report,complete);
+  } catch {
+    complete(false,"The head movement check couldn’t start. Let the camera load and try again.");
+  }
+}
+
+function finishBiometric(role,id,trade,movementConfirmed) {
+  headMovementConfirmed = movementConfirmed;
   dialog.querySelector(".camera-preview")?.classList.add("scanning");
   delay("exchange-biometric","Completing the simulated biometric check…",() => {
     if (role === "listing") {
@@ -725,7 +771,7 @@ function runBiometric() {
     } else {
       openDialog(`exchange-${role}-sign:${id}`);
     }
-  },1200);
+  },650);
 }
 
 function beginListing(data) {

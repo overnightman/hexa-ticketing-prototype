@@ -131,6 +131,21 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
   transform: scaleX(-1);
 }
 #camera-status:empty { display: none; }
+.camera-preview[data-head-step]::before {
+  content: "";
+  position: absolute;
+  z-index: 1;
+  top: 50%;
+  left: 50%;
+  width: min(30%, 108px);
+  height: 56%;
+  transform: translate(-50%, -50%);
+  border: 2px dashed var(--accent-bright);
+  border-radius: 50%;
+  pointer-events: none;
+}
+.camera-preview[data-head-step="left"]::before { left: 36%; }
+.camera-preview[data-head-step="right"]::before { left: 64%; }
 .camera-preview.scanning::after {
   content: "";
   position: absolute;
