@@ -10,9 +10,9 @@ const escrowAccount = "Platform@fake_account";
 const initialWaitlistLength = 12;
 const activeTradePhases = ["seller", "offered", "pending"];
 const proofSamples = {
-  valid: {label: "HX-PROOF-42 · Booking confirmed", section: "Lower bowl", row: "E", seats: [4, 5, 6]},
-  duplicate: {label: "HX-PROOF-24 · Already listed", section: "Floor", row: "F", seats: [12, 13, 14]},
-  invalid: {label: "HX-PROOF-09 · Unmatched record", section: "Upper bowl", row: "J", seats: [8]}
+  valid: {reference: "HX-PROOF-42", description: "Booking confirmed", section: "Lower bowl", row: "E", seats: [4, 5, 6]},
+  duplicate: {reference: "HX-PROOF-24", description: "Already listed", section: "Floor", row: "F", seats: [12, 13, 14]},
+  invalid: {reference: "HX-PROOF-09", description: "Unmatched record", section: "Upper bowl", row: "J", seats: [8]}
 };
 const demoListings = [
   {id: "R-201", proof: "duplicate", section: "Floor", row: "F", seats: [12, 13, 14], price: 730, split: false, warning: "Previously dormant account", release: 1},
@@ -42,6 +42,7 @@ const buyerCanPay = trade => trade?.phase === "pending" && trade.seller && !trad
 const paymentExpired = trade => trade.seller && !trade.buyer && trade.deadline && Date.now() >= trade.deadline;
 const demoBuyersAhead = exchange => exchange.round ? 0 : initialWaitlistLength;
 let sellerDraft = null;
+let cameraRequest = 0;
 
 function restoreExchange(saved) {
   if (!saved) return initialExchange();
@@ -80,6 +81,21 @@ function quote(listing, seats) {
 
 function seatLabel(listing, seats) {
   return `${listing.section} · Row ${listing.row} · ${seats.length === 1 ? "Seat" : "Seats"} ${seats.join(", ")}`;
+}
+
+function listingProofs() {
+  const listed = new Set(listings().map(listing => listing.proof));
+  if (!listed.has("valid")) return {selected:"valid", options:proofSamples, listed};
+
+  let number = 43;
+  while (listed.has(`demo-${number}`)) number++;
+  const selected = `demo-${number}`;
+  const firstSeat = 1 + (number - 43) * 3;
+  const booking = {
+    reference:`HX-PROOF-${number}`, description:"Fresh demo booking", section:"Lower bowl", row:"M",
+    seats:[firstSeat,firstSeat + 1,firstSeat + 2]
+  };
+  return {selected, options:{[selected]:booking,...proofSamples}, listed};
 }
 
 function matchListing(listing, queue, round) {
@@ -397,16 +413,19 @@ function exchangeSellerPage() {
   const waitlistLength = demoBuyersAhead(exchange) + Number(active);
   const trade = activeTrade();
   const paid = exchange.trades.filter(trade => trade.phase === "settled").reduce((total,trade) => total + trade.total,0);
+  const {selected,options,listed} = listingProofs();
+  const booking = options[selected];
   return `${exchangeHeading("List tickets for resale", `${resaleEvent.name} · ${resaleEvent.venue}`)}
     <div class="columns">
       <section class="panel"><h2>Booking and price</h2>
       ${form("exchange-listing", `
-        ${field("exchange-proof","Sample proof of purchase",`<select id="exchange-proof" name="proof">${Object.entries(proofSamples).map(([key, sample]) => selectOption(key,sample.label,"valid")).join("")}</select>`)}
-        ${field("exchange-file","Upload proof or ticket",'<input id="exchange-file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg">',"Use a sample or attach a PDF or image. The demo matches attachments to its sample booking.")}
-        <p id="seller-seat-preview" class="inline seat-preview">${icon("ticket","sm")} ${seatLabel(proofSamples.valid,proofSamples.valid.seats)}</p>
+        ${field("exchange-proof","Sample proof of purchase",`<select id="exchange-proof" name="proof">${Object.entries(options).map(([key,sample]) =>
+          selectOption(key,`${sample.reference} · ${listed.has(key) ? "Already listed" : sample.description}`,selected)).join("")}</select>`,"The demo selects an unused booking each time you publish a listing.")}
+        ${field("exchange-file","Upload proof or ticket",'<input id="exchange-file" name="file" type="file" accept=".pdf,.png,.jpg,.jpeg">',"Attachments use the unused demo booking.")}
+        <p id="seller-seat-preview" class="inline seat-preview">${icon("ticket","sm")} ${seatLabel(booking,booking.seats)}</p>
         ${field("exchange-price","Price per ticket (HKD)",'<input id="exchange-price" name="price" type="number" min="1" max="5000" step="1" value="620" required>')}
         ${field("exchange-split","How to sell the seats",'<select id="exchange-split" name="split"><option value="split">Sell separately or together</option><option value="bundle">Sell as one group</option></select>')}
-        <div class="actions form-actions">${submit("Check proof with issuer")}<small class="small">Issuer and biometric checks are simulated.</small></div>
+        <div class="actions form-actions">${submit("Check proof with issuer")}<small class="small">The issuer check is simulated.</small></div>
       `)}
       </section>
       <aside class="stack"><section class="panel"><h2>Waitlist length</h2>
@@ -417,8 +436,10 @@ function exchangeSellerPage() {
       <section class="panel"><h2>Your listings</h2>
         ${exchange.sellers.length ? exchange.sellers.map(listing => {
           const seats = availableSeats(listing);
+          const reference = listing.reference ?? proofSamples[listing.proof]?.reference;
           return `<div class="list-row"><strong>${listing.id} · ${seats.length ? quantityLabel(seats.length)+" available" : "All seats allocated"}</strong>
-            <p>${seatLabel(listing, listing.seats)}<br>${money(listing.price)} each · ${listing.split ? "Can split" : "Group only"}</p></div>`;
+            <p>${seatLabel(listing, listing.seats)}<br>${money(listing.price)} each · ${listing.split ? "Can split" : "Group only"}</p>
+            ${reference ? `<small>${escape(reference)}</small>` : ""}</div>`;
         }).join("") : '<p>Your verified listings appear here when they enter the matching pool.</p>'}
       </section></aside>
     </div>`;
@@ -526,7 +547,8 @@ function exchangeDialog(view, id) {
     case "exchange-proof":
       return ["Checking the ticket",`<p>The demo issuer API compares the booking with the ticket record and the listing pool.</p>`];
     case "exchange-list-proof-failed":
-      return ["Listing could not be verified", notice(sellerDraft?.error || "Check the sample booking record.","red","flag")];
+      return ["Listing could not be verified", `${notice(sellerDraft?.error || "Check the sample booking record.","red","flag")}
+        ${sellerDraft?.duplicate ? button("Use fresh demo proof","exchange-fresh-proof") : ""}`];
     case "exchange-listing-biometric":
       return biometricDialog("The sample issuer API verified the booking.");
     case "exchange-listing-ready":
@@ -601,21 +623,99 @@ function exchangeDialog(view, id) {
 
 function biometricDialog(description) {
   return ["Biometric check",`<p>${description}</p>
-    <div class="camera-preview" role="img" aria-label="Simulated camera preview. No real camera is used.">
-      <span class="face-frame">${icon("user","lg")}</span><span class="small">Simulated camera preview</span>
+    <div class="camera-preview">
+      <video class="camera-feed" autoplay muted playsinline hidden aria-label="Live camera preview"></video>
+      <span class="face-frame" aria-hidden="true">${icon("user","lg")}</span>
     </div>
-    ${button("Start biometric check","exchange-biometric")}`];
+    <p>Live video stays on this device. Identity verification is simulated.</p>
+    <p id="camera-status" class="small" role="status"></p>
+    <div class="actions">
+      ${button("Open camera","exchange-camera")}
+      <button type="button" class="button" data-action="exchange-biometric" hidden>Run demo check</button>
+    </div>`];
+}
+
+function stopBiometricCamera() {
+  cameraRequest++;
+  const preview = dialog.querySelector(".camera-feed");
+  if (!preview?.srcObject) return;
+  preview.srcObject.getTracks().forEach(track => track.stop());
+  preview.srcObject = null;
+}
+
+async function openBiometricCamera() {
+  const preview = dialog.querySelector(".camera-feed");
+  if (!dialog.open || !preview) return;
+
+  const request = ++cameraRequest;
+  const isCurrent = () => cameraRequest === request && preview.isConnected && dialog.open;
+  const start = dialog.querySelector("[data-action=exchange-camera]");
+  const finish = dialog.querySelector("[data-action=exchange-biometric]");
+  const status = dialog.querySelector("#camera-status");
+  const showUnavailable = message => {
+    stopBiometricCamera();
+    preview.hidden = true;
+    preview.parentElement.classList.remove("live");
+    start.hidden = false;
+    start.disabled = false;
+    start.textContent = "Try camera again";
+    finish.hidden = false;
+    finish.textContent = "Continue with demo check";
+    status.textContent = message;
+    start.focus();
+  };
+
+  start.disabled = true;
+  finish.hidden = true;
+  status.textContent = "Waiting for camera permission…";
+  if (!navigator.mediaDevices?.getUserMedia) {
+    showUnavailable("Camera access is unavailable here. Open the demo directly in Chrome to use your camera.");
+    return;
+  }
+
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"user"}},audio:false});
+    if (!isCurrent()) {
+      stream.getTracks().forEach(track => track.stop());
+      return;
+    }
+    preview.muted = true;
+    preview.srcObject = stream;
+    preview.hidden = false;
+    preview.parentElement.classList.add("live");
+    await preview.play();
+    if (!isCurrent()) return;
+    start.hidden = true;
+    finish.hidden = false;
+    finish.textContent = "Run demo check";
+    status.textContent = "Camera is on.";
+    finish.focus();
+    for (const track of stream.getVideoTracks()) {
+      track.addEventListener("ended",() => {
+        if (isCurrent()) showUnavailable("The camera switched off. Try again or continue with the demo check.");
+      },{once:true});
+    }
+  } catch (error) {
+    if (!isCurrent()) return;
+    const messages = {
+      NotAllowedError:"Camera access was blocked. Check the browser’s camera permission or open the demo directly in Chrome.",
+      NotFoundError:"No camera was found on this device.",
+      NotReadableError:"The camera is unavailable. Close any app using it and try again."
+    };
+    showUnavailable(messages[error.name] || "The camera could not start. Try again or continue with the demo check.");
+  }
 }
 
 function runBiometric() {
   const [,role,step] = dialogView.split("-");
-  if (step !== "biometric") return;
+  const control = dialog.querySelector("[data-action=exchange-biometric]");
+  if (step !== "biometric" || !control || control.hidden) return;
   const id = dialogParam;
   const trade = tradeById(id);
   const eligible = {listing:sellerDraft?.verified, seller:sellerCanTransfer(trade), buyer:buyerCanPay(trade)};
   if (!eligible[role]) return;
   dialog.querySelector(".camera-preview")?.classList.add("scanning");
-  delay("exchange-biometric","Opening the demo camera and analyzing the sample face…",() => {
+  delay("exchange-biometric","Completing the simulated biometric check…",() => {
     if (role === "listing") {
       sellerDraft.biometric = true;
       openDialog("exchange-listing-ready");
@@ -629,18 +729,20 @@ function runBiometric() {
 }
 
 function beginListing(data) {
-  const proof = data.get("file")?.size ? "valid" : String(data.get("proof"));
+  const {selected,options,listed} = listingProofs();
+  const proof = data.get("file")?.name ? selected : String(data.get("proof"));
   const price = Number(data.get("price"));
-  if (!Object.hasOwn(proofSamples, proof) || !Number.isInteger(price) || price < 1 || price > 5000) {
+  if (!Object.hasOwn(options, proof) || !Number.isInteger(price) || price < 1 || price > 5000) {
     notify("Choose a sample booking and an asking price between HK$1 and HK$5,000.");
     return;
   }
-  sellerDraft = {proof, price, split: data.get("split") === "split"};
+  sellerDraft = {proof, booking:options[proof], price, split:data.get("split") === "split"};
   openDialog("exchange-proof");
   delay("exchange-proof", "Running the simulated issuer API and duplicate check…", () => {
     if (proof === "invalid") sellerDraft.error = "The issuer could not verify this sample booking.";
-    if (listings().some(listing => listing.proof === proof)) {
-      sellerDraft.error = "These tickets are already in the listing pool. Duplicate listings are blocked.";
+    if (listed.has(proof)) {
+      sellerDraft.duplicate = true;
+      sellerDraft.error = "These tickets are already in the listing pool. Duplicate listings are blocked. Choose the fresh demo proof for another listing.";
     }
     sellerDraft.verified = !sellerDraft.error;
     openDialog(sellerDraft.verified ? "exchange-listing-biometric" : "exchange-list-proof-failed");
@@ -651,12 +753,21 @@ function publishListing() {
   if (dialogView !== "exchange-listing-ready" || !sellerDraft?.biometric) return;
   const exchange = getExchange();
   const {proof,price,split} = sellerDraft;
-  const {section,row,seats} = proofSamples[proof];
+  const {reference,section,row,seats} = sellerDraft.booking;
   exchange.sellers.push({
-    id: `R-${301 + exchange.sellers.length}`, proof, section, row, seats, price, split, release: exchange.round + 1
+    id: `R-${301 + exchange.sellers.length}`, proof, reference, section, row, seats, price, split, release: exchange.round + 1
   });
   sellerDraft = null;
   closeAndCommit("Listing verified and added to the matching pool.");
+}
+
+function chooseFreshProof() {
+  const select = document.querySelector("#exchange-proof");
+  if (!select) return;
+  select.value = listingProofs().selected;
+  handleExchangeChange(select);
+  closeDialog();
+  select.focus();
 }
 
 function acceptExchangeOffer(data) {
@@ -748,8 +859,10 @@ const exchangeActions = {
   },
   "exchange-decline": () => respondToOffer("declined"),
   "exchange-expire": () => respondToOffer("expired"),
+  "exchange-camera": openBiometricCamera,
   "exchange-biometric": runBiometric,
   "exchange-publish": publishListing,
+  "exchange-fresh-proof": chooseFreshProof,
   "exchange-sign-buyer": id => signTransfer(tradeById(id), "buyer"),
   "exchange-sign-seller": id => signTransfer(tradeById(id), "seller"),
   "exchange-check-in": id => finishExchangeCheckin(tradeById(id)),
@@ -796,9 +909,12 @@ function handleExchangeChange(target) {
     document.querySelector("#seating-choice").hidden = target.value === "1";
   }
   if (target.id === "exchange-proof" || target.id === "exchange-file") {
-    const fileSelected = target.form.elements.file.files.length > 0;
-    const proof = proofSamples[fileSelected ? "valid" : target.form.elements.proof.value];
-    document.querySelector("#seller-seat-preview").innerHTML = icon("ticket","sm") + " " + seatLabel(proof,proof.seats);
+    const {file,proof} = target.form.elements;
+    const {selected,options} = listingProofs();
+    proof.disabled = file.files.length > 0;
+    if (proof.disabled) proof.value = selected;
+    const booking = options[proof.value];
+    document.querySelector("#seller-seat-preview").innerHTML = icon("ticket","sm") + " " + seatLabel(booking,booking.seats);
   }
   if (target.name === "seat" && target.form?.dataset.form === "exchange-accept") {
     const count = new FormData(target.form).getAll("seat").length;

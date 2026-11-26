@@ -315,6 +315,7 @@ document.addEventListener("keydown",event => {
 const modalForm = (key, inner, label, symbol="") => form(key,`${inner}<div class="form-actions">${submit(label,symbol)}</div>`);
 
 function renderDialog() {
+  stopBiometricCamera();
   let title, body;
   if (dialogView === "iam-login") {
     title = "Scan the iAM Smart QR code";
@@ -342,6 +343,7 @@ function openDialog(arg) {
 
 function closeDialog() {
   if (modalBusy) return;
+  stopBiometricCamera();
   dialog.close();
   dialogView = "";
   dialogParam = "";
@@ -350,6 +352,10 @@ function closeDialog() {
 }
 
 dialog.addEventListener("cancel",event => { event.preventDefault(); closeDialog(); });
+window.addEventListener("pagehide",stopBiometricCamera);
+window.addEventListener("pageshow",event => {
+  if (event.persisted && dialog.open && !modalBusy && dialog.querySelector(".camera-feed")) renderDialog();
+});
 
 function alertDialog(message,tone="red") {
   dialogAlert = notice(message,tone,tone==="green" ? "check" : "info");

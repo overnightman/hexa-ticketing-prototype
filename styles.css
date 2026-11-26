@@ -120,6 +120,17 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
 }
 .face-frame { display: grid; place-items: center; width: 76px; height: 86px; border: 1px dashed var(--accent); border-radius: 38px; color: var(--accent-bright); }
 .face-frame .icon { width: 42px; height: 42px; }
+.camera-preview.live { padding: 0; }
+.camera-preview.live .face-frame { display: none; }
+.camera-feed {
+  display: block;
+  width: 100%;
+  max-height: min(42vh, 290px);
+  aspect-ratio: 4 / 3;
+  object-fit: contain;
+  transform: scaleX(-1);
+}
+#camera-status:empty { display: none; }
 .camera-preview.scanning::after {
   content: "";
   position: absolute;
