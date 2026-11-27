@@ -1,36 +1,31 @@
-const headPrompts = {
-  center:"Bring your head back to center.",
-  left:"Move your head left.",
-  right:"Move your head right.",
-  up:"Move your head up.",
-  down:"Move your head down."
-};
-const headActionCount = 4;
-const headActionSeconds = 3;
+const headGestures = [
+  {motion:"shake",prompt:"Gently shake your head side to side.",seconds:3},
+  {motion:"circle",prompt:"Trace a small circle with your nose.",seconds:4}
+];
 
 function simulateHeadMovement(report, complete) {
-  let action = "center";
-  let actionNumber = 0;
-  let secondsLeft = 0;
+  const sequence = Math.random() < 0.5 ? headGestures : [...headGestures].reverse();
+  let actionIndex = 0;
+  let secondsLeft = sequence[0].seconds;
   let timer;
 
   function tick() {
-    if (secondsLeft === 0) {
-      if (actionNumber === headActionCount) {
-        complete();
-        return;
+    const {motion,prompt} = sequence[actionIndex];
+    report(motion,prompt,`Action ${actionIndex + 1} of ${sequence.length} · ${secondsLeft}s left`);
+    timer = setTimeout(() => {
+      secondsLeft--;
+      if (secondsLeft === 0) {
+        actionIndex++;
+        if (actionIndex === sequence.length) {
+          complete();
+          return;
+        }
+        secondsLeft = sequence[actionIndex].seconds;
       }
-      const options = Object.keys(headPrompts).filter(choice => choice !== action);
-      action = options[Math.floor(Math.random() * options.length)];
-      actionNumber++;
-      secondsLeft = headActionSeconds;
-    }
-    report(action,headPrompts[action],`Action ${actionNumber} of ${headActionCount} · ${secondsLeft}s left`);
-    secondsLeft--;
-    timer = setTimeout(tick,1000);
+      tick();
+    },1000);
   }
 
-  report(action,"Center your face in the preview and hold still.","");
-  timer = setTimeout(tick,500);
+  tick();
   return () => clearTimeout(timer);
 }

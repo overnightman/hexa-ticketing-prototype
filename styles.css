@@ -184,6 +184,7 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
   transform: scaleX(-1);
 }
 #camera-status:empty { display: none; }
+.camera-preview[data-head-step] ~ #camera-status { color: var(--ink); font-size: 1rem; font-weight: 700; }
 #head-timer { color: var(--accent-bright); font-weight: 750; font-variant-numeric: tabular-nums; }
 .camera-preview[data-head-step]::before {
   content: "";
@@ -198,10 +199,32 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
   border-radius: 50%;
   pointer-events: none;
 }
-.camera-preview[data-head-step="left"]::before { left: 36%; }
-.camera-preview[data-head-step="right"]::before { left: 64%; }
-.camera-preview[data-head-step="up"]::before { top: 36%; }
-.camera-preview[data-head-step="down"]::before { top: 64%; }
+.camera-preview[data-head-step]::after {
+  content: "";
+  position: absolute;
+  z-index: 2;
+  top: calc(50% - 4px);
+  left: calc(50% - 4px);
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent-bright);
+  box-shadow: 0 0 0 2px var(--sidebar);
+  pointer-events: none;
+}
+.camera-preview[data-head-step="shake"]::after { animation: guide-shake 1.5s ease-in-out infinite; }
+.camera-preview[data-head-step="circle"]::after { animation: guide-circle 4s linear infinite; }
+@keyframes guide-shake {
+  25% { transform: translateX(-32px); }
+  75% { transform: translateX(32px); }
+}
+@keyframes guide-circle {
+  from { transform: rotate(0turn) translateY(-30px); }
+  to { transform: rotate(1turn) translateY(-30px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .camera-preview[data-head-step]::after { animation: none; }
+}
 .camera-preview.scanning::after {
   content: "";
   position: absolute;

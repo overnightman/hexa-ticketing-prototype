@@ -743,7 +743,7 @@ function biometricDialog(description) {
       <video class="camera-feed" autoplay muted playsinline hidden aria-label="Live camera preview"></video>
       <span class="face-frame" aria-hidden="true">${icon("user","lg")}</span>
     </div>
-    <p>Follow four random head prompts, with three seconds for each. The camera is optional. The simulated check passes automatically.</p>
+    <p>Try two timed head movements. The camera is optional. The simulated check passes automatically.</p>
     <p id="camera-status" class="small" role="status"></p>
     <p id="head-timer" class="small" role="timer" hidden></p>
     <div class="actions">
@@ -840,8 +840,8 @@ function runBiometric() {
   dialog.querySelector("[data-action=exchange-camera]").disabled = true;
   control.disabled = true;
   control.textContent = "Running demo check…";
-  const report = (direction,message,timing) => {
-    frame.dataset.headStep = direction;
+  const report = (motion,message,timing) => {
+    if (frame.dataset.headStep !== motion) frame.dataset.headStep = motion;
     if (status.textContent !== message) status.textContent = message;
     timer.hidden = !timing;
     if (timer.textContent !== timing) timer.textContent = timing;
