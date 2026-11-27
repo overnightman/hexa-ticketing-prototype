@@ -257,16 +257,19 @@ function updateExchangeClock() {
   });
 }
 
+function expirePaymentIfDue(trade) {
+  if (!paymentExpired(trade)) return false;
+  cancelTrade(trade,"expired");
+  closeAndCommit("Payment window expired.");
+  return true;
+}
+
 function signTransfer(trade, role) {
   const isSeller = role === "seller";
   if (dialogView !== `exchange-${role}-sign` || dialogParam !== trade?.id) return;
   if (isSeller ? !sellerCanTransfer(trade) : !buyerCanPay(trade)) return;
   delay(`exchange-${role}-signature`,"Verifying the simulated iAM Smart signature…",() => {
-    if (!isSeller && paymentExpired(trade)) {
-      cancelTrade(trade,"expired");
-      closeAndCommit("Payment window expired.");
-      return;
-    }
+    if (!isSeller && expirePaymentIfDue(trade)) return;
     trade[role] = true;
     if (trade.buyer && trade.seller) {
       completePayment(trade);
@@ -289,7 +292,7 @@ async function completePayment(trade) {
     transaction: trade.id, listing: trade.listing, seats: [...trade.seats], escrowAccount,
     amountHKD: trade.total, buyerSignature: `IAM-SAMPLE-B-${trade.id}`,
     sellerSignature: `IAM-SAMPLE-S-${trade.id}`,
-    buyerVectorRef: `VECTOR-SAMPLE-B-${trade.id}`, sellerVectorRef: `VECTOR-SAMPLE-S-${trade.id}`
+    buyerVectorRef: `HANDPRINT-SAMPLE-B-${trade.id}`, sellerVectorRef: `HANDPRINT-SAMPLE-S-${trade.id}`
   };
   trade.hash = await hashExchangeRecord(trade.record);
   if (generation !== workGeneration) return;
@@ -580,7 +583,7 @@ function transactionsPage() {
       <section class="panel" aria-labelledby="escrow-title">
           <div class="row wrap spread-heading"><div><h2 id="escrow-title">${title}</h2><p>${trade.id} · ${status}</p></div>
             ${canPay ? `<div class="offer-clock"><small>Time to pay</small>${countdown(trade.deadline)}</div>` : ""}</div>
-          ${canTransfer ? `<p>Transfer ${quantityLabel((trade.available ?? trade.seats).length)} to <code class="escrow-account">${escrowAccount}</code>, then complete the biometric check and sign with iAM Smart.</p>` : ""}
+          ${canTransfer ? `<p>Transfer ${quantityLabel((trade.available ?? trade.seats).length)} to <code class="escrow-account">${escrowAccount}</code>. Complete the handprint and liveness checks before signing with iAM Smart.</p>` : ""}
           ${canPay ? `<p>Send ${money(trade.total)} to <code class="escrow-account">${escrowAccount}</code> to receive your tickets after signing.</p>` : ""}
           ${escrowTimeline(trade)}
           <div class="actions form-actions">
@@ -665,34 +668,42 @@ function exchangeDialog(view, id) {
     case "exchange-list-proof-failed":
       return ["Listing could not be verified", `${notice(sellerDraft?.error || "Check the sample booking record.","red","flag")}
         ${sellerDraft?.duplicate ? button("Use fresh demo proof","exchange-fresh-proof") : ""}`];
-    case "exchange-listing-biometric":
-      return biometricDialog("The sample issuer API verified the booking.");
+    case "exchange-listing-handprint":
+      if (!sellerDraft?.verified) break;
+      return handprintDialog("The sample issuer API verified the booking.");
     case "exchange-listing-ready":
-      return ["Publish verified listing", `${biometricResult()}
+      return ["Publish verified listing", `${verificationResult()}
         <p>Add the verified tickets to the waitlist’s matching pool.</p>
         ${button("Publish listing","exchange-publish")}`];
     case "exchange-seller-transfer":
       if (!sellerCanTransfer(trade)) break;
-      return ["Transfer tickets to HEXA",`<p>Send ${quantityLabel((trade.available ?? trade.seats).length)} to <code class="escrow-account">${escrowAccount}</code>. HEXA holds the tickets after your biometric check and signature.</p>
-        ${button("Confirm demo ticket transfer","open",{arg:`exchange-seller-biometric:${id}`})}`];
+      return ["Transfer tickets to HEXA",`<p>Send ${quantityLabel((trade.available ?? trade.seats).length)} to <code class="escrow-account">${escrowAccount}</code>. HEXA holds the tickets after you complete both checks and sign.</p>
+        ${button("Confirm demo ticket transfer","open",{arg:`exchange-seller-handprint:${id}`})}`];
     case "exchange-buyer-payment":
       if (!buyerCanPay(trade)) break;
       return ["Payment to HEXA escrow", `<p>Send ${money(trade.total)} to <code class="escrow-account">${escrowAccount}</code>. The seller’s tickets are already held by HEXA.</p>
-        ${button("Confirm demo payment details","open",{arg:`exchange-buyer-biometric:${id}`})}`];
-    case "exchange-seller-biometric":
+        ${button("Confirm demo payment details","open",{arg:`exchange-buyer-handprint:${id}`})}`];
+    case "exchange-seller-handprint":
       if (!sellerCanTransfer(trade)) break;
-      return biometricDialog("Verify the seller’s biometric check before signing the transfer.");
-    case "exchange-buyer-biometric":
+      return handprintDialog("Verify the seller’s handprint before signing the transfer.");
+    case "exchange-buyer-handprint":
       if (!buyerCanPay(trade)) break;
-      return biometricDialog("Verify the buyer’s biometric check before signing the payment.");
+      return handprintDialog("Verify the buyer’s handprint before signing the payment.");
+    case "exchange-listing-liveness":
+    case "exchange-seller-liveness":
+    case "exchange-buyer-liveness": {
+      const [,role] = view.split("-");
+      if (!canRunVerification(role,trade)) break;
+      return livenessDialog();
+    }
     case "exchange-seller-sign":
       if (!sellerCanTransfer(trade)) break;
-      return ["Sign the ticket transfer",`${biometricResult()}
+      return ["Sign the ticket transfer",`${verificationResult()}
         <p>Your demo signature confirms the ticket transfer to HEXA.</p>
         ${button("Sign with iAM Smart","exchange-sign-seller",{arg:id})}`];
     case "exchange-buyer-sign":
       if (!buyerCanPay(trade)) break;
-      return ["Sign the escrow payment",`${biometricResult()}
+      return ["Sign the escrow payment",`${verificationResult()}
         <p>Your demo signature confirms payment to HEXA and releases the held tickets to you.</p>
         ${button("Sign with iAM Smart","exchange-sign-buyer",{arg:id})}`];
     case "exchange-entry":
@@ -737,8 +748,15 @@ function exchangeDialog(view, id) {
   return ["Demo transaction","<p>Open a transaction to use this control.</p>"];
 }
 
-function biometricDialog(description) {
-  return ["Biometric check",`<p>${description}</p>
+function handprintDialog(description) {
+  return ["Handprint check",`<p>${description}</p>
+    <div class="handprint-preview" aria-hidden="true">${icon("hand")}</div>
+    <p>Hold up an open palm for the simulated biometric scan.</p>
+    <div class="actions">${button("Scan handprint","exchange-handprint",{symbol:"scan"})}</div>`];
+}
+
+function livenessDialog() {
+  return ["Liveness check",`${notice("Handprint check passed.","green","check")}
     <div class="camera-preview">
       <video class="camera-feed" autoplay muted playsinline hidden aria-label="Live camera preview"></video>
       <span class="face-frame" aria-hidden="true">${icon("user","lg")}</span>
@@ -748,15 +766,33 @@ function biometricDialog(description) {
     <p id="head-timer" class="small" role="timer" hidden></p>
     <div class="actions">
       ${button("Open camera","exchange-camera")}
-      <button type="button" class="button" data-action="exchange-biometric">Run demo check</button>
+      ${button("Run liveness check","exchange-liveness",{symbol:""})}
     </div>`];
 }
 
-function biometricResult() {
-  return notice("Demo check passed.","green","check");
+function verificationResult() {
+  return notice("Handprint and liveness checks passed.","green","check");
 }
 
-function stopBiometricCamera() {
+function canRunVerification(role,trade) {
+  if (role === "listing") return sellerDraft?.verified;
+  if (role === "seller") return sellerCanTransfer(trade);
+  return role === "buyer" && buyerCanPay(trade);
+}
+
+function runHandprint() {
+  const [,role,step] = dialogView.split("-");
+  const id = dialogParam;
+  const trade = tradeById(id);
+  if (step !== "handprint" || !canRunVerification(role,trade)) return;
+  dialog.querySelector(".handprint-preview").classList.add("scanning");
+  delay("exchange-handprint","Scanning sample handprint…",() => {
+    if (role === "buyer" && expirePaymentIfDue(trade)) return;
+    openDialog(`exchange-${role}-liveness:${id}`);
+  },1050);
+}
+
+function stopLivenessCamera() {
   stopHeadCheck?.();
   stopHeadCheck = null;
   cameraRequest++;
@@ -769,14 +805,14 @@ function stopBiometricCamera() {
   preview.srcObject = null;
 }
 
-async function openBiometricCamera() {
+async function openLivenessCamera() {
   const preview = dialog.querySelector(".camera-feed");
   if (!dialog.open || !preview) return;
 
   const request = ++cameraRequest;
   const isCurrent = () => cameraRequest === request && preview.isConnected && dialog.open;
   const start = dialog.querySelector("[data-action=exchange-camera]");
-  const finish = dialog.querySelector("[data-action=exchange-biometric]");
+  const finish = dialog.querySelector("[data-action=exchange-liveness]");
   const status = dialog.querySelector("#camera-status");
   const showUnavailable = () => {
     preview.srcObject?.getTracks().forEach(track => track.stop());
@@ -787,7 +823,7 @@ async function openBiometricCamera() {
     start.textContent = "Try camera again";
     if (!finish.disabled) {
       start.disabled = false;
-      status.textContent = "Camera preview unavailable. You can still run the demo check.";
+      status.textContent = "Camera preview unavailable. You can still run the liveness check.";
       finish.focus();
     }
   };
@@ -826,20 +862,19 @@ async function openBiometricCamera() {
   }
 }
 
-function runBiometric() {
+function runLiveness() {
   const [,role,step] = dialogView.split("-");
-  const control = dialog.querySelector("[data-action=exchange-biometric]");
-  if (step !== "biometric" || !control || control.disabled) return;
+  const control = dialog.querySelector("[data-action=exchange-liveness]");
+  if (step !== "liveness" || !control || control.disabled) return;
   const id = dialogParam;
   const trade = tradeById(id);
-  const eligible = {listing:sellerDraft?.verified, seller:sellerCanTransfer(trade), buyer:buyerCanPay(trade)};
-  if (!eligible[role]) return;
+  if (!canRunVerification(role,trade)) return;
   const frame = dialog.querySelector(".camera-preview");
   const status = dialog.querySelector("#camera-status");
   const timer = dialog.querySelector("#head-timer");
   dialog.querySelector("[data-action=exchange-camera]").disabled = true;
   control.disabled = true;
-  control.textContent = "Running demo check…";
+  control.textContent = "Running liveness check…";
   const report = (motion,message,timing) => {
     if (frame.dataset.headStep !== motion) frame.dataset.headStep = motion;
     if (status.textContent !== message) status.textContent = message;
@@ -851,19 +886,17 @@ function runBiometric() {
     frame.removeAttribute("data-head-step");
     timer.hidden = true;
     status.textContent = "";
-    finishBiometric(role,id,trade);
+    finishLiveness(role,id,trade);
   });
 }
 
-function finishBiometric(role,id,trade) {
+function finishLiveness(role,id,trade) {
   dialog.querySelector(".camera-preview")?.classList.add("scanning");
-  delay("exchange-biometric","Completing the simulated biometric check…",() => {
+  delay("exchange-liveness","Completing the simulated liveness check…",() => {
+    if (role === "buyer" && expirePaymentIfDue(trade)) return;
     if (role === "listing") {
-      sellerDraft.biometric = true;
+      sellerDraft.verificationPassed = true;
       openDialog("exchange-listing-ready");
-    } else if (role === "buyer" && paymentExpired(trade)) {
-      cancelTrade(trade,"expired");
-      closeAndCommit("Payment window expired.");
     } else {
       openDialog(`exchange-${role}-sign:${id}`);
     }
@@ -887,12 +920,12 @@ function beginListing(data) {
       sellerDraft.error = "These tickets are already in the listing pool. Duplicate listings are blocked. Choose the fresh demo proof for another listing.";
     }
     sellerDraft.verified = !sellerDraft.error;
-    openDialog(sellerDraft.verified ? "exchange-listing-biometric" : "exchange-list-proof-failed");
+    openDialog(sellerDraft.verified ? "exchange-listing-handprint" : "exchange-list-proof-failed");
   }, 850);
 }
 
 function publishListing() {
-  if (dialogView !== "exchange-listing-ready" || !sellerDraft?.biometric) return;
+  if (dialogView !== "exchange-listing-ready" || !sellerDraft?.verificationPassed) return;
   const exchange = getExchange();
   const {proof,price,split} = sellerDraft;
   const {reference,section,row,seats} = sellerDraft.booking;
@@ -1013,8 +1046,9 @@ const exchangeActions = {
   },
   "exchange-decline": () => respondToOffer("declined"),
   "exchange-expire": () => respondToOffer("expired"),
-  "exchange-camera": openBiometricCamera,
-  "exchange-biometric": runBiometric,
+  "exchange-handprint": runHandprint,
+  "exchange-camera": openLivenessCamera,
+  "exchange-liveness": runLiveness,
   "exchange-publish": publishListing,
   "exchange-fresh-proof": chooseFreshProof,
   "exchange-sign-buyer": id => signTransfer(tradeById(id), "buyer"),

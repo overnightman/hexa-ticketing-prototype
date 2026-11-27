@@ -157,7 +157,7 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
 .login-panel .button { min-height: 44px; width: 100%; font-size: 15px; }
 .login-panel .login-note { margin: 14px 0 0; font-size: 13px; text-align: center; }
 .iam-qr { display: block; width: min(100%, 232px); height: auto; margin: 15px auto; border-radius: 8px; image-rendering: pixelated; }
-.camera-preview {
+.camera-preview, .handprint-preview {
   position: relative;
   display: grid;
   place-items: center;
@@ -171,6 +171,7 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
   background: var(--sidebar);
   color: var(--muted);
 }
+.handprint-preview .icon { width: 68px; height: 68px; color: var(--accent-bright); }
 .face-frame { display: grid; place-items: center; width: 76px; height: 86px; border: 1px dashed var(--accent); border-radius: 38px; color: var(--accent-bright); }
 .face-frame .icon { width: 42px; height: 42px; }
 .camera-preview.live { padding: 0; }
@@ -225,15 +226,15 @@ dialog{position:fixed;width:min(93vw,520px);max-height:88vh;padding:21px;backgro
 @media (prefers-reduced-motion: reduce) {
   .camera-preview[data-head-step]::after { animation: none; }
 }
-.camera-preview.scanning::after {
+.camera-preview.scanning::after, .handprint-preview.scanning::after {
   content: "";
   position: absolute;
   inset: 24% 17% auto;
   height: 2px;
   background: var(--accent);
   box-shadow: 0 0 12px var(--accent);
-  animation: scan-face .9s ease-in-out infinite alternate;
+  animation: scan-preview .9s ease-in-out infinite alternate;
 }
-@keyframes scan-face { to { top: 72%; } }
+@keyframes scan-preview { to { top: 72%; } }
 .escrow-account { overflow-wrap: anywhere; color: var(--blue); }
 .wallet-value { display: block; margin: 8px 0; color: var(--green); }

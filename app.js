@@ -5,6 +5,7 @@ const icons = {
   shield:'<path d="M12 22s7-3.4 7-9.5V5l-7-3-7 3v7.5C5 18.6 12 22 12 22Z"/><path d="m9 12 2 2 4-4"/>',
   wallet:'<rect x="3" y="5" width="18" height="14" rx="3"/><path d="M21 10h-6a2 2 0 0 0 0 4h6m-5-2h.1"/>',
   user:'<circle cx="12" cy="8" r="4"/><path d="M4 21v-2a4 4 0 0 1 4-4h8a4 4 0 0 1 4 4v2"/>',
+  hand:'<path d="M8 16V6a1.5 1.5 0 0 1 3 0v5-7a1.5 1.5 0 0 1 3 0v7-6a1.5 1.5 0 0 1 3 0v6-3a1.5 1.5 0 0 1 3 0v7a7 7 0 0 1-7 7h-1a6 6 0 0 1-4.7-2.2L4 16a1.5 1.5 0 0 1 2.1-2.1L8 16Z"/>',
   guide:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M9 8h6m-6 4h6m-6 4h4"/>',
   menu:'<path d="M4 6h16M4 12h16M4 18h16"/>',
   arrow:'<path d="M4 12h15m-6-6 6 6-6 6"/>',
@@ -341,7 +342,7 @@ document.addEventListener("keydown",event => {
 const modalForm = (key, inner, label, symbol="") => form(key,`${inner}<div class="form-actions">${submit(label,symbol)}</div>`);
 
 function renderDialog() {
-  stopBiometricCamera();
+  stopLivenessCamera();
   let title, body;
   if (dialogView === "iam-login") {
     title = "Scan the iAM Smart QR code";
@@ -369,7 +370,7 @@ function openDialog(arg) {
 
 function closeDialog() {
   if (modalBusy) return;
-  stopBiometricCamera();
+  stopLivenessCamera();
   dialog.close();
   dialogView = "";
   dialogParam = "";
@@ -378,7 +379,7 @@ function closeDialog() {
 }
 
 dialog.addEventListener("cancel",event => { event.preventDefault(); closeDialog(); });
-window.addEventListener("pagehide",stopBiometricCamera);
+window.addEventListener("pagehide",stopLivenessCamera);
 window.addEventListener("pageshow",event => {
   if (event.persisted && dialog.open && !modalBusy && dialog.querySelector(".camera-feed")) renderDialog();
 });
